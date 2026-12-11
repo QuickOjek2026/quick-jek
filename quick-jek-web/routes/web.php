@@ -1,0 +1,40 @@
+<?php
+
+use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\AuthWebController;
+use App\Http\Controllers\SuperAdminDashboardController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', function () {
+    if (auth()->check()) {
+        return auth()->user()->role === 'superadmin'
+            ? redirect()->route('superadmin.dashboard')
+            : redirect()->route('admin.dashboard');
+    }
+    return redirect()->route('login');
+});
+
+// Authentication (Login & Register)
+Route::get('/login', [AuthWebController::class, 'showAuth'])->name('login');
+Route::post('/login', [AuthWebController::class, 'login'])->name('login.submit');
+Route::post('/register', [AuthWebController::class, 'register'])->name('register.submit');
+Route::post('/logout', [AuthWebController::class, 'logout'])->name('logout');
+
+// Quick Role Switcher (for testing Admin & Super Admin portals seamlessly)
+Route::get('/switch-role/{role}', [AuthWebController::class, 'quickSwitch'])->name('switch.role');
+
+// Admin Operational Web Dashboard
+Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+    Route::post('/drivers/{id}/verify', [AdminDashboardController::class, 'verifyDriver'])->name('drivers.verify');
+    Route::post('/tariffs', [AdminDashboardController::class, 'updateTariffs'])->name('tariffs.update');
+    Route::post('/tickets/{id}/resolve', [AdminDashboardController::class, 'resolveTicket'])->name('tickets.resolve');
+});
+
+// Super Admin Executive Web Dashboard
+Route::middleware('auth')->prefix('superadmin')->name('superadmin.')->group(function () {
+    Route::get('/', [SuperAdminDashboardController::class, 'index'])->name('dashboard');
+    Route::post('/commissions', [SuperAdminDashboardController::class, 'updateCommissions'])->name('commissions.update');
+    Route::post('/admins', [SuperAdminDashboardController::class, 'storeAdmin'])->name('admins.store');
+    Route::post('/admins/{id}/toggle', [SuperAdminDashboardController::class, 'toggleAdmin'])->name('admins.toggle');
+});

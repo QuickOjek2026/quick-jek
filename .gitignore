@@ -1,0 +1,11 @@
+node_modules/
+vendor/
+.env
+*.sqlite
+quick-jek-web/storage/*.key
+quick-jek-web/public/hot
+quick-jek-web/public/storage
+quick-jek-passenger/.expo/
+quick-jek-driver/.expo/
+*.log
+.DS_Store
