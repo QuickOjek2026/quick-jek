@@ -27,6 +27,12 @@
     },
     "web": {
       "favicon": "./assets/logo.jpg"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "757c4066-928f-438d-ba2c-620b94fd2d40"
+      }
+    },
+    "owner": "quickjek"
   }
 }
