@@ -1,6 +1,9 @@
 {
   "version": 2,
   "framework": null,
+  "buildCommand": "",
+  "installCommand": "",
+  "outputDirectory": "public",
   "functions": {
     "api/index.php": {
       "runtime": "vercel-php@0.7.3"
@@ -9,11 +12,7 @@
   "routes": [
     {
       "src": "/images/(.*)",
-      "dest": "/public/images/$1"
-    },
-    {
-      "src": "/(css|js|build)/(.*)",
-      "dest": "/public/$1/$2"
+      "dest": "/images/$1"
     },
     {
       "src": "/(.*)",
