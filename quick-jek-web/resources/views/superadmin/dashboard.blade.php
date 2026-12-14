@@ -326,16 +326,24 @@
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         const map = L.map('superadmin-map').setView([-7.1568, 112.6555], 6);
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; OpenStreetMap &copy; CARTO',
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
             maxZoom: 19
         }).addTo(map);
 
+        const pickupSignSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="38" height="52" viewBox="0 0 64 90">
+            <rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>
+            <circle cx="32" cy="30" r="28" fill="#FF6B1A" stroke="#FFFFFF" stroke-width="2.5"/>
+            <text x="32" y="27" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">Pick up</text>
+            <text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">point</text>
+        </svg>`;
+        const pickupIcon = L.divIcon({ className: '', html: pickupSignSvg, iconSize: [38, 52], iconAnchor: [19, 50] });
+
         const activeOrders = @json($activeOrders->values());
         activeOrders.forEach(ord => {
-            L.circleMarker([Number(ord.pickup_lat), Number(ord.pickup_lng)], {
-                radius: 8, fillColor: '#FFC700', color: '#0057D9', weight: 3, fillOpacity: 1
-            }).bindPopup(`<b>#${ord.order_code}</b> • ${ord.customer_name}`).addTo(map);
+            L.marker([Number(ord.pickup_lat), Number(ord.pickup_lng)], { icon: pickupIcon })
+                .bindPopup(`<b>#${ord.order_code}</b> • ${ord.customer_name}`)
+                .addTo(map);
         });
     });
 </script>

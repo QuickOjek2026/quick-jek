@@ -155,8 +155,8 @@
                 <div class="bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
                     <div class="flex items-center justify-between mb-4">
                         <div>
-                            <h3 class="text-base font-extrabold text-[#0F172A]">Verifikasi Pendaftaran Mitra Driver Baru</h3>
-                            <p class="text-xs text-slate-500">Setujui atau tolak pendaftaran mitra driver dari aplikasi mobile</p>
+                            <h3 class="text-base font-extrabold text-[#0F172A]">Verifikasi (ACC) Pendaftaran Penumpang & Mitra Driver Baru</h3>
+                            <p class="text-xs text-slate-500">Setujui (ACC) atau tolak pendaftaran akun Penumpang dan Mitra Driver dari aplikasi mobile</p>
                         </div>
                         <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-[#FFC700] text-[#0F172A]">{{ $pendingDrivers->count() }} Menunggu</span>
                     </div>
@@ -166,11 +166,13 @@
                             <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between">
                                 <div>
                                     <div class="flex items-center justify-between mb-1.5">
-                                        <span class="text-[10px] font-extrabold text-slate-400">DRV-{{ $drv->id }}</span>
-                                        <span class="text-[10px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-2 py-0.5 rounded-full">Menunggu Verifikasi</span>
+                                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full {{ $drv->role === 'driver' ? 'bg-[#FFC700] text-[#0F172A]' : 'bg-[#0057D9] text-white' }}">
+                                            {{ $drv->role === 'driver' ? 'Mitra Driver' : 'Penumpang' }}
+                                        </span>
+                                        <span class="text-[10px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-2 py-0.5 rounded-full">Menunggu ACC</span>
                                     </div>
                                     <h4 class="text-sm font-extrabold text-[#0F172A]">{{ $drv->name }}</h4>
-                                    <p class="text-xs font-semibold text-slate-600 mt-0.5">{{ $drv->vehicle_type }} • {{ $drv->plate_number }}</p>
+                                    <p class="text-xs font-semibold text-slate-600 mt-0.5">{{ $drv->role === 'driver' ? ($drv->vehicle_type . ' • ' . $drv->plate_number) : 'Akun Penumpang Quick Jek' }}</p>
                                     <p class="text-[11px] text-slate-400 mt-1">{{ $drv->phone }} • {{ $drv->email }}</p>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 mt-4">
@@ -187,7 +189,7 @@
                                 </div>
                             </div>
                         @empty
-                            <div class="col-span-3 text-center py-6 text-xs text-slate-400 font-medium">Belum ada pendaftaran mitra driver yang menunggu verifikasi.</div>
+                            <div class="col-span-3 text-center py-6 text-xs text-slate-400 font-medium">Belum ada pendaftaran penumpang atau mitra driver yang menunggu ACC.</div>
                         @endforelse
                     </div>
                 </div>
@@ -277,10 +279,18 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         const map = L.map('admin-live-map').setView([-7.1568, 112.6555], 11);
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; OpenStreetMap &copy; CARTO',
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
             maxZoom: 19
         }).addTo(map);
+
+        const pickupSignSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="58" viewBox="0 0 64 90">
+            <rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>
+            <circle cx="32" cy="30" r="28" fill="#FF6B1A" stroke="#FFFFFF" stroke-width="2.5"/>
+            <text x="32" y="27" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">Pick up</text>
+            <text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">point</text>
+        </svg>`;
+        const pickupIcon = L.divIcon({ className: '', html: pickupSignSvg, iconSize: [42, 58], iconAnchor: [21, 56] });
 
         const orders = @json($orders->take(20)->values());
         const drivers = @json($onlineDrivers->values());
@@ -290,7 +300,7 @@
             const p = [Number(ord.pickup_lat), Number(ord.pickup_lng)];
             const d = [Number(ord.dropoff_lat), Number(ord.dropoff_lng)];
             bounds.push(p, d);
-            L.circleMarker(p, { radius: 8, fillColor: '#0057D9', color: '#081B3A', weight: 2, fillOpacity: 1 })
+            L.marker(p, { icon: pickupIcon })
                 .bindPopup(`<b>#${ord.order_code}</b> (${ord.service_type})<br/>Pelanggan: ${ord.customer_name}<br/>${ord.pickup_address} → ${ord.dropoff_address}`)
                 .addTo(map);
             L.polyline([p, d], { color: '#0057D9', weight: 3, dashArray: '6, 6' }).addTo(map);

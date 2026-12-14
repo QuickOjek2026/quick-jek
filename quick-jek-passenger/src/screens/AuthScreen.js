@@ -68,6 +68,13 @@ export default function AuthScreen({ onAuthenticated, showToast }) {
         password: regPass,
         biometric_enabled: regBio,
       });
+      if (res.pending_approval) {
+        setTab('login');
+        setIdentifier(regEmail.trim());
+        setPassword('');
+        showToast(res.message || 'Pendaftaran berhasil! Menunggu ACC dari Admin.', 'info');
+        return;
+      }
       onAuthenticated({ token: res.token, user: res.user });
       showToast(`Pendaftaran berhasil! Selamat datang, ${res.user.name}.`, 'success');
     } catch (err) {

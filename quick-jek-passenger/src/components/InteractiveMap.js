@@ -4,23 +4,25 @@ import { WebView } from 'react-native-webview';
 import { COLORS } from '../config';
 
 /**
- * Interactive Leaflet + CartoDB Voyager Map (100% Free, Zero Watermark)
- * Supports draggable Pickup (Blue) & Dropoff (Yellow) markers + OSRM road route + Live Driver marker.
+ * Interactive OpenStreetMap + Leaflet Map (100% Free, Zero API Key)
+ * - Pickup marker uses custom orange round "Pick up point" sign on white pole (draggable)
+ * - Dropoff starts empty when dropoff === null; tapping the map places a draggable Dropoff marker
  */
 export default function InteractiveMap({
   pickup = { latitude: -7.1568, longitude: 112.6555 },
-  dropoff = { latitude: -7.1715, longitude: 112.6155 },
+  dropoff = null,
   driver = null,
   draggable = true,
-  height = 220,
+  height = 225,
   onLocationChange,
   onRouteCalculated,
 }) {
   const html = useMemo(() => {
-    const pLat = Number(pickup.latitude) || -7.1568;
-    const pLng = Number(pickup.longitude) || 112.6555;
-    const dLat = Number(dropoff.latitude) || -7.1715;
-    const dLng = Number(dropoff.longitude) || 112.6155;
+    const pLat = Number(pickup?.latitude) || -7.1568;
+    const pLng = Number(pickup?.longitude) || 112.6555;
+    const hasDropoff = Boolean(dropoff && dropoff.latitude && dropoff.longitude);
+    const dLat = hasDropoff ? Number(dropoff.latitude) : null;
+    const dLng = hasDropoff ? Number(dropoff.longitude) : null;
     const drvLat = driver?.latitude ? Number(driver.latitude) : null;
     const drvLng = driver?.longitude ? Number(driver.longitude) : null;
 
@@ -32,8 +34,7 @@ export default function InteractiveMap({
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#EBF3FF; }
-    .pin-label { font-family: sans-serif; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 8px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
-    .pin-pickup { background: #0057D9; color: #FFFFFF; border: 2px solid #FFFFFF; }
+    .pin-label { font-family: sans-serif; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 10px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.22); }
     .pin-dropoff { background: #FFC700; color: #0F172A; border: 2px solid #081B3A; }
     .pin-driver { background: #081B3A; color: #FFC700; border: 2px solid #FFC700; }
     .hint { position: absolute; bottom: 8px; left: 8px; right: 8px; z-index: 999; background: rgba(8,27,58,0.86); color: #FFF; font-family: sans-serif; font-size: 10px; font-weight: 700; padding: 5px 10px; border-radius: 10px; text-align: center; pointer-events: none; }
@@ -41,20 +42,27 @@ export default function InteractiveMap({
 </head>
 <body>
   <div id="map"></div>
-  ${draggable ? '<div class="hint">Geser pin Biru (Jemput) atau Kuning (Tujuan) di peta</div>' : ''}
+  ${draggable ? '<div class="hint">Geser ikon Pick up point atau ketuk peta untuk memilih titik Tujuan</div>' : ''}
   <script>
-    const map = L.map('map', { zoomControl: false }).setView([${(pLat + dLat) / 2}, ${(pLng + dLng) / 2}], 13);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    const map = L.map('map', { zoomControl: false }).setView([${pLat}, ${pLng}], 15);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OSM &copy; CARTO'
+      attribution: '&copy; OpenStreetMap'
     }).addTo(map);
 
-    const pickupIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-pickup">● Jemput</div>', iconSize: [64, 24], iconAnchor: [32, 12] });
-    const dropoffIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-dropoff">● Tujuan</div>', iconSize: [64, 24], iconAnchor: [32, 12] });
-    const driverIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-driver">★ Driver</div>', iconSize: [64, 24], iconAnchor: [32, 12] });
+    const pickupSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="60" viewBox="0 0 64 90">'
+      + '<rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>'
+      + '<circle cx="32" cy="30" r="28" fill="#FF6B1A" stroke="#FFFFFF" stroke-width="2.5"/>'
+      + '<text x="32" y="27" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">Pick up</text>'
+      + '<text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">point</text>'
+      + '</svg>';
+
+    const pickupIcon = L.divIcon({ className: '', html: pickupSvg, iconSize: [44, 60], iconAnchor: [22, 58] });
+    const dropoffIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-dropoff">● Tujuan</div>', iconSize: [68, 24], iconAnchor: [34, 12] });
+    const driverIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-driver">★ Driver</div>', iconSize: [68, 24], iconAnchor: [34, 12] });
 
     const pickupMarker = L.marker([${pLat}, ${pLng}], { icon: pickupIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map);
-    const dropoffMarker = L.marker([${dLat}, ${dLng}], { icon: dropoffIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map);
+    let dropoffMarker = ${hasDropoff ? `L.marker([${dLat}, ${dLng}], { icon: dropoffIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map)` : 'null'};
     ${drvLat && drvLng ? `L.marker([${drvLat}, ${drvLng}], { icon: driverIcon }).addTo(map);` : ''}
 
     let routeLine = null;
@@ -66,6 +74,7 @@ export default function InteractiveMap({
     }
 
     async function updateRoute() {
+      if (!dropoffMarker) return;
       const p = pickupMarker.getLatLng();
       const d = dropoffMarker.getLatLng();
       try {
@@ -76,7 +85,7 @@ export default function InteractiveMap({
           const coords = r.geometry.coordinates.map(c => [c[1], c[0]]);
           if (routeLine) map.removeLayer(routeLine);
           routeLine = L.polyline(coords, { color: '#0057D9', weight: 4 }).addTo(map);
-          map.fitBounds(routeLine.getBounds(), { padding: [28, 28] });
+          map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
           postMsg({
             type: 'route',
             distanceKm: Math.max(0.5, Number((r.distance / 1000).toFixed(1))),
@@ -87,7 +96,7 @@ export default function InteractiveMap({
       } catch (e) {}
       if (routeLine) map.removeLayer(routeLine);
       routeLine = L.polyline([[p.lat, p.lng], [d.lat, d.lng]], { color: '#0057D9', weight: 3, dashArray: '6,6' }).addTo(map);
-      map.fitBounds(routeLine.getBounds(), { padding: [28, 28] });
+      map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
     }
 
     async function reverseGeocode(target, lat, lng) {
@@ -103,27 +112,46 @@ export default function InteractiveMap({
       postMsg({ type: 'pinMoved', target, lat, lng, address: label });
     }
 
+    function bindDropoffEvents(m) {
+      m.on('dragend', () => {
+        const pos = m.getLatLng();
+        reverseGeocode('dropoff', pos.lat, pos.lng);
+        updateRoute();
+      });
+    }
+
+    if (dropoffMarker) {
+      bindDropoffEvents(dropoffMarker);
+      updateRoute();
+    }
+
     pickupMarker.on('dragend', () => {
       const pos = pickupMarker.getLatLng();
       reverseGeocode('pickup', pos.lat, pos.lng);
       updateRoute();
     });
 
-    dropoffMarker.on('dragend', () => {
-      const pos = dropoffMarker.getLatLng();
-      reverseGeocode('dropoff', pos.lat, pos.lng);
-      updateRoute();
-    });
-
-    updateRoute();
+    if (${draggable ? 'true' : 'false'}) {
+      map.on('click', (e) => {
+        const { lat, lng } = e.latlng;
+        if (!dropoffMarker) {
+          dropoffMarker = L.marker([lat, lng], { icon: dropoffIcon, draggable: true }).addTo(map);
+          bindDropoffEvents(dropoffMarker);
+        } else {
+          dropoffMarker.setLatLng([lat, lng]);
+        }
+        reverseGeocode('dropoff', lat, lng);
+        updateRoute();
+      });
+    }
   </script>
 </body>
 </html>`;
   }, [
-    pickup.latitude,
-    pickup.longitude,
-    dropoff.latitude,
-    dropoff.longitude,
+    pickup?.latitude,
+    pickup?.longitude,
+    dropoff?.latitude,
+    dropoff?.longitude,
     driver?.latitude,
     driver?.longitude,
     draggable,

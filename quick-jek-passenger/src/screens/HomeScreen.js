@@ -42,19 +42,19 @@ export default function HomeScreen({
   const [paymentMethod, setPaymentMethod] = useState('QuickPay');
   const [submitting, setSubmitting] = useState(false);
 
-  // Draggable map coordinates
+  // Default pickup = real GPS position; default dropoff = EMPTY until user taps/sets destination
   const [pickupCoord, setPickupCoord] = useState({ latitude: -7.1568, longitude: 112.6555 });
-  const [dropoffCoord, setDropoffCoord] = useState({ latitude: -7.1715, longitude: 112.6155 });
-  const [pickupAddr, setPickupAddr] = useState('Lokasi Penjemputan Anda');
-  const [dropoffAddr, setDropoffAddr] = useState('Geser pin kuning untuk tujuan');
-  const [distanceKm, setDistanceKm] = useState(3.4);
-  const [durationMin, setDurationMin] = useState(12);
+  const [dropoffCoord, setDropoffCoord] = useState(null);
+  const [pickupAddr, setPickupAddr] = useState('Mendeteksi lokasi GPS Anda...');
+  const [dropoffAddr, setDropoffAddr] = useState('');
+  const [distanceKm, setDistanceKm] = useState(0);
+  const [durationMin, setDurationMin] = useState(0);
 
   // Live order tracking
   const [activeOrder, setActiveOrder] = useState(null);
   const [assignedDriver, setAssignedDriver] = useState(null);
 
-  // Fetch real GPS on mount so map starts at passenger's actual location
+  // Fetch real GPS on mount so pickup defaults to passenger's exact current location
   useEffect(() => {
     (async () => {
       try {
@@ -64,7 +64,18 @@ export default function HomeScreen({
           const lat = loc.coords.latitude;
           const lng = loc.coords.longitude;
           setPickupCoord({ latitude: lat, longitude: lng });
-          setDropoffCoord({ latitude: lat + 0.012, longitude: lng + 0.012 });
+          let addr = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          try {
+            const geo = await fetch(`https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}`);
+            const data = await geo.json();
+            if (data?.features?.length > 0) {
+              const p = data.features[0].properties || {};
+              addr = [p.name, p.street, p.city || p.county].filter(Boolean).join(', ') || addr;
+            }
+          } catch (_) {}
+          setPickupAddr(addr);
+        } else {
+          setPickupAddr('Izinkan GPS untuk lokasi penjemputan otomatis');
         }
       } catch (_) {}
     })();
@@ -122,6 +133,10 @@ export default function HomeScreen({
   };
 
   const handleSubmitOrder = async () => {
+    if (!dropoffCoord || !dropoffAddr.trim()) {
+      showToast('Ketuk peta untuk menentukan lokasi tujuan terlebih dahulu.', 'warning');
+      return;
+    }
     if (paymentMethod === 'QuickPay' && balance < finalFare) {
       showToast('Saldo QuickPay tidak cukup. Silakan Top Up atau pilih Tunai.', 'warning');
       return;
@@ -394,8 +409,14 @@ export default function HomeScreen({
                     <View style={styles.routeRow}>
                       <View style={[styles.dot, { backgroundColor: COLORS.yellow }]} />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.routeLabel}>TUJUAN ANTAR (GESER PIN KUNING)</Text>
-                        <TextInput style={styles.routeInput} value={dropoffAddr} onChangeText={setDropoffAddr} />
+                        <Text style={styles.routeLabel}>TUJUAN ANTAR (KETUK / GESER DI PETA)</Text>
+                        <TextInput
+                          style={styles.routeInput}
+                          value={dropoffAddr}
+                          onChangeText={setDropoffAddr}
+                          placeholder="Ketuk peta untuk pilih tujuan..."
+                          placeholderTextColor={COLORS.mutedLight}
+                        />
                       </View>
                     </View>
                   </View>

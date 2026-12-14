@@ -169,12 +169,16 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Email/HP atau password tidak sesuai.'], 401);
         }
 
-        if (! $user->is_active) {
-            return response()->json(['message' => 'Akun Anda sedang nonaktif.'], 403);
+        if ($user->driver_status === 'pending') {
+            return response()->json(['message' => 'Akun Anda masih menunggu persetujuan (ACC) dari Admin.'], 403);
         }
 
-        if ($user->role === 'driver' && $user->driver_status === 'rejected') {
-            return response()->json(['message' => 'Pendaftaran mitra Anda ditolak oleh Admin.'], 403);
+        if ($user->driver_status === 'rejected') {
+            return response()->json(['message' => 'Pendaftaran akun Anda ditolak oleh Admin.'], 403);
+        }
+
+        if (! $user->is_active) {
+            return response()->json(['message' => 'Akun Anda sedang nonaktif.'], 403);
         }
 
         $user->api_token = Str::random(60);
@@ -210,23 +214,23 @@ class QuickJekApiController extends Controller
             'points' => 0,
             'biometric_enabled' => (bool) $request->input('biometric_enabled', true),
             'pickup_barcode_enabled' => true,
-            'is_active' => true,
-            'api_token' => Str::random(60),
-            'driver_session_expires_at' => $request->role === 'driver' ? now()->addHours(3) : null,
+            'is_active' => false,
+            'api_token' => null,
+            'driver_session_expires_at' => null,
             'vehicle_type' => $request->input('vehicle_type', $request->role === 'driver' ? 'Ojek Motor & Paket' : null),
             'vehicle_name' => $request->input('vehicle_name'),
             'plate_number' => $request->plate_number ? strtoupper($request->plate_number) : null,
-            'driver_status' => $request->role === 'driver' ? 'pending' : 'approved',
+            'driver_status' => 'pending',
             'is_online' => false,
             'bank_name' => $request->role === 'driver' ? 'BCA' : null,
             'bank_account_holder' => $request->role === 'driver' ? $request->name : null,
-            'documents_summary' => $request->role === 'driver' ? 'KTP • SIM • STNK' : null,
+            'documents_summary' => $request->role === 'driver' ? 'KTP • SIM • STNK' : 'Akun Penumpang Baru',
         ]);
 
         return response()->json([
-            'token' => $user->api_token,
+            'pending_approval' => true,
+            'message' => 'Pendaftaran berhasil! Akun Anda menunggu persetujuan (ACC) dari Admin sebelum bisa login.',
             'user' => $user,
-            'session_expires_at' => $user->driver_session_expires_at?->toIso8601String(),
         ], 201);
     }
 

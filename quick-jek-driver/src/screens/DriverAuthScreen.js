@@ -70,6 +70,13 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
         vehicle_type: regVehicle,
         plate_number: (regPlate || '').toUpperCase(),
       });
+      if (res.pending_approval) {
+        setTab('login');
+        setIdentifier(regEmail.trim());
+        setPassword('');
+        showToast(res.message || 'Pendaftaran mitra berhasil! Menunggu ACC Admin.', 'info');
+        return;
+      }
       onAuthenticated({
         token: res.token,
         user: res.user,

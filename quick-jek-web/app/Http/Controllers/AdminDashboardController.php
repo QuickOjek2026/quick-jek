@@ -13,7 +13,7 @@ class AdminDashboardController extends Controller
     public function index()
     {
         $orders = Order::latest()->get();
-        $pendingDrivers = User::where('role', 'driver')->where('driver_status', 'pending')->get();
+        $pendingDrivers = User::whereIn('role', ['customer', 'driver'])->where('driver_status', 'pending')->latest()->get();
         $onlineDrivers = User::where('role', 'driver')->where('driver_status', 'approved')->where('is_online', true)->get();
         $services = ServiceSetting::all();
         $tickets = SupportTicket::latest()->get();
@@ -36,19 +36,21 @@ class AdminDashboardController extends Controller
 
     public function verifyDriver(Request $request, int $id)
     {
-        $driver = User::where('role', 'driver')->findOrFail($id);
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
         $action = $request->input('action');
+        $roleLabel = $user->role === 'driver' ? 'Mitra Driver' : 'Penumpang';
 
         if ($action === 'approve') {
-            $driver->driver_status = 'approved';
-            $driver->save();
-            return back()->with('success', "Mitra {$driver->name} disetujui & akun diaktifkan!");
+            $user->driver_status = 'approved';
+            $user->is_active = true;
+            $user->save();
+            return back()->with('success', "{$roleLabel} {$user->name} telah di-ACC & akun diaktifkan!");
         }
 
-        $driver->driver_status = 'rejected';
-        $driver->is_active = false;
-        $driver->save();
-        return back()->with('warning', "Pendaftaran {$driver->name} ditolak.");
+        $user->driver_status = 'rejected';
+        $user->is_active = false;
+        $user->save();
+        return back()->with('warning', "Pendaftaran {$roleLabel} {$user->name} ditolak.");
     }
 
     public function updateTariffs(Request $request)
