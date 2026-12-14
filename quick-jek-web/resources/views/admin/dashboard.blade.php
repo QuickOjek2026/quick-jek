@@ -36,6 +36,14 @@
                         <i data-lucide="map-pinned" class="w-4 h-4"></i>
                         <span>Titik Poin Peta ({{ $mapPoints->count() }})</span>
                     </button>
+                    <button onclick="switchAdminSection('users')" id="adm-nav-users" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                        <span>Kelola Akun ({{ $managedUsers->count() }})</span>
+                    </button>
+                    <button onclick="switchAdminSection('walletlogs')" id="adm-nav-walletlogs" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+                        <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+                        <span>Riwayat Saldo</span>
+                    </button>
                     <button onclick="switchAdminSection('tariffs')" id="adm-nav-tariffs" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
                         <i data-lucide="tags" class="w-4 h-4"></i>
                         <span>Tarif & 3 Layanan</span>
@@ -269,6 +277,26 @@
                         </button>
                     </form>
                 </div>
+
+                <!-- Biaya Aplikasi Penumpang (Aktif / Nonaktif) -->
+                <div class="mt-6 pt-6 border-t border-slate-100">
+                    <h4 class="text-sm font-extrabold text-[#0F172A] mb-1">Biaya Aplikasi Penumpang</h4>
+                    <p class="text-xs text-slate-500 mb-3">Tambahkan biaya layanan aplikasi yang dibebankan ke penumpang pada setiap pesanan (dapat diaktifkan atau dinonaktifkan kapan saja).</p>
+                    <form method="POST" action="{{ route('admin.settings.appfee') }}" class="flex flex-wrap items-center gap-3">
+                        @csrf
+                        <label class="inline-flex items-center gap-2 text-xs font-extrabold text-[#0F172A] bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 cursor-pointer">
+                            <input type="checkbox" name="enabled" value="1" {{ $appFeeEnabled ? 'checked' : '' }} class="rounded text-[#0057D9]">
+                            <span>Aktifkan Biaya Aplikasi</span>
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-slate-500">Rp</span>
+                            <input type="number" name="amount" min="0" max="50000" value="{{ $appFeeAmount }}" required class="w-28 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-extrabold">
+                        </div>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition">
+                            Simpan Biaya Aplikasi
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <!-- ADMIN SECTION 3: TICKETS -->
@@ -486,6 +514,125 @@
                                 </tr>
                             @empty
                                 <tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada titik poin yang ditambahkan.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ADMIN SECTION 7: KELOLA AKUN PENUMPANG & DRIVER + RESET PASSWORD + EDIT FOTO KTP/STNK -->
+            <div id="adm-sec-users" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100 space-y-4">
+                <div>
+                    <h3 class="text-base font-extrabold text-[#0F172A]">Kelola Detail Akun Penumpang & Driver</h3>
+                    <p class="text-xs text-slate-500">Aktifkan/nonaktifkan akun, generate ulang password lupa sandi, serta ubah foto KTP & STNK mitra driver</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @forelse($managedUsers as $u)
+                        <div class="p-4 rounded-2xl border {{ $u->password_reset_requested ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-slate-50/50' }} space-y-3">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full {{ $u->role === 'driver' ? 'bg-[#FFC700] text-[#0F172A]' : 'bg-[#0057D9] text-white' }}">
+                                            {{ $u->role === 'driver' ? 'Driver' : 'Penumpang' }}
+                                        </span>
+                                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full {{ $u->is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700' }}">
+                                            {{ $u->is_active ? 'Aktif' : 'Nonaktif' }}
+                                        </span>
+                                        @if($u->password_reset_requested)
+                                            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500 text-white">Lupa Password!</span>
+                                        @endif
+                                    </div>
+                                    <h4 class="text-sm font-extrabold text-[#0F172A]">{{ $u->name }} <span class="text-amber-500">★ {{ number_format($u->rating ?? 5, 1) }}</span></h4>
+                                    <p class="text-xs text-slate-600">{{ $u->email }} • {{ $u->phone }}</p>
+                                    <p class="text-xs font-bold text-[#0057D9] mt-0.5">Saldo: Rp {{ number_format($u->wallet_balance ?? 0, 0, ',', '.') }}</p>
+                                    @if($u->role === 'driver')
+                                        <p class="text-[11px] text-slate-500">{{ $u->vehicle_type }} • Plat: {{ $u->plate_number ?: '-' }}</p>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap gap-2">
+                                <form method="POST" action="{{ route('admin.users.toggle', $u->id) }}">
+                                    @csrf
+                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-extrabold {{ $u->is_active ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-green-600 text-white hover:bg-green-700' }}">
+                                        {{ $u->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+                                    </button>
+                                </form>
+                                <form method="POST" action="{{ route('admin.users.resetpwd', $u->id) }}" onsubmit="return confirm('Generate password baru untuk {{ $u->name }}?')">
+                                    @csrf
+                                    <button type="submit" class="px-3 py-1.5 rounded-xl bg-[#081B3A] text-[#FFC700] text-xs font-extrabold">
+                                        Generate Password Baru
+                                    </button>
+                                </form>
+                            </div>
+
+                            @if($u->role === 'driver')
+                                <div class="pt-2 border-t border-slate-200/70 space-y-2">
+                                    <div class="flex gap-2">
+                                        @foreach(['ktp_photo' => 'KTP', 'stnk_photo' => 'STNK'] as $fld => $lbl)
+                                            @if($u->$fld)
+                                                <button type="button" onclick="openProofModal(this.dataset.src)" data-src="{{ $u->$fld }}" class="text-center">
+                                                    <img src="{{ $u->$fld }}" alt="{{ $lbl }}" class="w-16 h-12 object-cover rounded-lg border border-slate-200">
+                                                    <span class="block text-[9px] font-bold text-[#0057D9]">{{ $lbl }}</span>
+                                                </button>
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                    <form method="POST" action="{{ route('admin.users.photos', $u->id) }}" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-end">
+                                        @csrf
+                                        <div>
+                                            <label class="block text-[10px] font-bold text-slate-500">Ubah Foto KTP</label>
+                                            <input type="file" name="ktp_photo" accept="image/*" class="w-full text-[10px]">
+                                        </div>
+                                        <div>
+                                            <label class="block text-[10px] font-bold text-slate-500">Ubah Foto STNK</label>
+                                            <input type="file" name="stnk_photo" accept="image/*" class="w-full text-[10px]">
+                                        </div>
+                                        <button type="submit" class="py-1.5 px-2.5 rounded-lg bg-[#0057D9] text-white text-[10px] font-extrabold">Simpan Foto</button>
+                                    </form>
+                                </div>
+                            @endif
+                        </div>
+                    @empty
+                        <div class="col-span-2 py-8 text-center text-xs text-slate-400">Belum ada akun penumpang atau driver.</div>
+                    @endforelse
+                </div>
+            </div>
+
+            <!-- ADMIN SECTION 8: RIWAYAT SALDO MASUK & KELUAR -->
+            <div id="adm-sec-walletlogs" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
+                <div class="mb-4">
+                    <h3 class="text-base font-extrabold text-[#0F172A]">Riwayat Saldo Masuk & Keluar (Penumpang & Driver)</h3>
+                    <p class="text-xs text-slate-500">Log mutasi Top Up, pembayaran order, komisi Cash, refund, dan penarikan dana mitra</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-100 text-[11px] font-extrabold text-slate-400 uppercase">
+                                <th class="py-2.5 px-3">Waktu</th>
+                                <th class="py-2.5 px-3">Pengguna</th>
+                                <th class="py-2.5 px-3">Keterangan</th>
+                                <th class="py-2.5 px-3 text-right">Mutasi</th>
+                                <th class="py-2.5 px-3 text-right">Saldo Akhir</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-xs">
+                            @forelse($walletTransactions as $tx)
+                                <tr class="hover:bg-slate-50/80">
+                                    <td class="py-2.5 px-3 text-slate-500">{{ $tx->created_at?->format('d M H:i') }}</td>
+                                    <td class="py-2.5 px-3">
+                                        <p class="font-extrabold text-[#0F172A]">{{ $tx->user_name }}</p>
+                                        <span class="text-[10px] font-bold uppercase text-slate-400">{{ $tx->user_role }}</span>
+                                    </td>
+                                    <td class="py-2.5 px-3 text-slate-700 font-medium">{{ $tx->description }}</td>
+                                    <td class="py-2.5 px-3 text-right font-extrabold {{ $tx->type === 'credit' ? 'text-green-600' : 'text-red-600' }}">
+                                        {{ $tx->type === 'credit' ? '+' : '-' }}Rp {{ number_format($tx->amount, 0, ',', '.') }}
+                                    </td>
+                                    <td class="py-2.5 px-3 text-right font-bold text-[#0F172A]">Rp {{ number_format($tx->balance_after, 0, ',', '.') }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada mutasi saldo.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

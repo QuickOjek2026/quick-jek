@@ -28,6 +28,7 @@ export default function ChatScreen({
   const [mode, setMode] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [chatExpired, setChatExpired] = useState(false);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -50,9 +51,11 @@ export default function ChatScreen({
       if (mode === 'support') {
         const res = await PassengerApi.getSupportChat(token);
         setMessages(res.messages || []);
+        setChatExpired(false);
       } else if (mode === 'order' && activeOrder?.id) {
         const res = await PassengerApi.getOrderChat(activeOrder.id, token);
         setMessages(res.messages || []);
+        setChatExpired(Boolean(res.expired));
       }
     } catch (_) {
     } finally {
@@ -131,7 +134,9 @@ export default function ChatScreen({
             <View style={styles.emptyBox}>
               <Ionicons name="chatbubble-ellipses-outline" size={32} color={COLORS.mutedLight} />
               <Text style={styles.emptyText}>
-                {mode === 'support'
+                {chatExpired
+                  ? 'Riwayat chat telah dihapus otomatis 24 jam setelah pesanan selesai.'
+                  : mode === 'support'
                   ? 'Halo! Silakan tulis kendala atau pertanyaan Anda. Admin Quick Jek siap membantu.'
                   : 'Belum ada pesan. Mulai percakapan dengan Mitra Driver Anda.'}
               </Text>
@@ -157,22 +162,24 @@ export default function ChatScreen({
         </ScrollView>
 
         {/* Input Bar safely above bottom nav */}
-        <View style={[styles.inputBar, { marginBottom: 62 + Math.max(insets.bottom, 6) }]}>
-          <TextInput
-            style={styles.chatInput}
-            value={text}
-            onChangeText={setText}
-            placeholder="Ketik pesan..."
-            placeholderTextColor={COLORS.mutedLight}
-          />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={sending}>
-            {sending ? (
-              <ActivityIndicator size="small" color={COLORS.dark} />
-            ) : (
-              <Ionicons name="send" size={18} color={COLORS.dark} />
-            )}
-          </TouchableOpacity>
-        </View>
+        {!chatExpired && (
+          <View style={[styles.inputBar, { marginBottom: 62 + Math.max(insets.bottom, 6) }]}>
+            <TextInput
+              style={styles.chatInput}
+              value={text}
+              onChangeText={setText}
+              placeholder="Ketik pesan..."
+              placeholderTextColor={COLORS.mutedLight}
+            />
+            <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={sending}>
+              {sending ? (
+                <ActivityIndicator size="small" color={COLORS.dark} />
+              ) : (
+                <Ionicons name="send" size={18} color={COLORS.dark} />
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
       </KeyboardAvoidingView>
     );
   }

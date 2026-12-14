@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,7 @@ function MainApp() {
   const [selectedChatOrder, setSelectedChatOrder] = useState(null);
   const [tariffs, setTariffs] = useState([]);
   const [promos, setPromos] = useState([]);
+  const [appFeeConfig, setAppFeeConfig] = useState({ enabled: false, amount: 0 });
   const [toast, setToast] = useState(null);
 
   const showToast = (message, type = 'success') => {
@@ -35,16 +37,38 @@ function MainApp() {
     setTimeout(() => setToast(null), 3200);
   };
 
-  // Request Location & Camera runtime permissions on app launch
+  // Request permissions & restore saved "Ingat Saya" session on app launch
   useEffect(() => {
     (async () => {
       try {
         await Location.requestForegroundPermissionsAsync();
         await Camera.requestCameraPermissionsAsync();
         await initQuickJekNotifications();
+        const saved = await AsyncStorage.getItem('quickjek_passenger_session');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.token && parsed?.user) {
+            setSession(parsed);
+            setBalance(parsed.user.wallet_balance ?? 0);
+            setPickupBarcodeEnabled(Boolean(parsed.user.pickup_barcode_enabled ?? false));
+            refreshData(parsed.token);
+          }
+        }
       } catch (_) {}
     })();
   }, []);
+
+  // Android Hardware Back Button handler
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (session && activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [session, activeTab]);
 
   const refreshData = async (tokenOverride = null) => {
     const tkn = tokenOverride || session?.token;
@@ -52,6 +76,10 @@ function MainApp() {
       const cfg = await PassengerApi.tariffsAndPromos();
       if (cfg.services) setTariffs(cfg.services);
       if (cfg.promos) setPromos(cfg.promos);
+      setAppFeeConfig({
+        enabled: Boolean(cfg.app_fee_enabled),
+        amount: Number(cfg.app_fee_amount || 0),
+      });
     } catch (_) {}
 
     try {
@@ -87,11 +115,21 @@ function MainApp() {
     }
   };
 
-  const handleAuthenticated = (authData) => {
-    setSession(authData);
+  const handleAuthenticated = async (authData) => {
+    setSession({ token: authData.token, user: authData.user });
     setBalance(authData.user.wallet_balance ?? 0);
     setPickupBarcodeEnabled(Boolean(authData.user.pickup_barcode_enabled ?? false));
     setActiveTab('home');
+    if (authData.rememberMe) {
+      try {
+        await AsyncStorage.setItem(
+          'quickjek_passenger_session',
+          JSON.stringify({ token: authData.token, user: authData.user })
+        );
+      } catch (_) {}
+    } else {
+      try { await AsyncStorage.removeItem('quickjek_passenger_session'); } catch (_) {}
+    }
     refreshData(authData.token);
   };
 
@@ -112,6 +150,7 @@ function MainApp() {
     if (session?.token) {
       try { await PassengerApi.logout(session.token); } catch (_) {}
     }
+    try { await AsyncStorage.removeItem('quickjek_passenger_session'); } catch (_) {}
     setSession(null);
     setHistory([]);
     showToast('Anda telah keluar dari akun Penumpang.', 'info');
@@ -132,6 +171,7 @@ function MainApp() {
               balance={balance}
               promos={promos}
               tariffs={tariffs}
+              appFeeConfig={appFeeConfig}
               mapPoints={mapPoints}
               pickupBarcodeEnabled={pickupBarcodeEnabled}
               onTogglePickupBarcode={handleToggleBarcode}
@@ -145,7 +185,14 @@ function MainApp() {
               showToast={showToast}
             />
           )}
-          {activeTab === 'orders' && <OrdersScreen history={history} />}
+          {activeTab === 'orders' && (
+            <OrdersScreen
+              orders={rawOrders}
+              token={session.token}
+              onRefresh={() => refreshData()}
+              showToast={showToast}
+            />
+          )}
           {activeTab === 'chat' && (
             <ChatScreen
               user={session.user}

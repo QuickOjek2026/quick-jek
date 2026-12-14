@@ -78,6 +78,22 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (!identifier.trim()) {
+      showToast('Masukkan email atau nomor HP mitra Anda terlebih dahulu.', 'warning');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await DriverApi.forgotPassword(identifier.trim());
+      showToast(res.message || 'Permintaan lupa password dikirim ke Admin.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Akun mitra tidak ditemukan.', 'warning');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleRegister = async () => {
     if (!regName.trim() || !regPhone.trim() || !regEmail.trim() || !regPass) {
       showToast('Lengkapi semua data pendaftaran mitra.', 'warning');
@@ -161,6 +177,9 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
             <TextInput style={styles.input} value={identifier} onChangeText={setIdentifier} autoCapitalize="none" placeholder="email@domain.com atau 0813..." placeholderTextColor="#64748B" />
             <Text style={styles.label}>Password</Text>
             <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry placeholder="Masukkan password" placeholderTextColor="#64748B" />
+            <TouchableOpacity style={{ alignSelf: 'flex-end' }} onPress={handleForgotPassword}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.blue }}>Lupa Password?</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin} disabled={loading}>
               {loading ? (
                 <ActivityIndicator color="#FFF" />

@@ -30,6 +30,8 @@ export const PassengerApi = {
       method: 'POST',
       body: JSON.stringify({ ...payload, role: 'customer' }),
     }),
+  forgotPassword: (identifier) =>
+    request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
   logout: (token) =>
     request('/auth/logout', { method: 'POST' }, token),
   me: (token) =>
@@ -44,6 +46,12 @@ export const PassengerApi = {
     request('/wallet/topup-requests', { method: 'GET' }, token),
   createTopupRequest: (payload, token) =>
     request('/wallet/topup-request', { method: 'POST', body: JSON.stringify(payload) }, token),
+  walletTransactions: (token) =>
+    request('/wallet/transactions', { method: 'GET' }, token),
+  rateOrder: (orderId, rating, review, token) =>
+    request(`/orders/${orderId}/rate`, { method: 'POST', body: JSON.stringify({ rating, review }) }, token),
+  complainOrder: (orderId, subject, token) =>
+    request(`/orders/${orderId}/complain`, { method: 'POST', body: JSON.stringify({ subject }) }, token),
   getOrderChat: (orderId, token) =>
     request(`/chat/order/${orderId}`, { method: 'GET' }, token),
   sendOrderChat: (orderId, message, token) =>

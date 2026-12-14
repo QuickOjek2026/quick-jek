@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, Image, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -30,6 +30,10 @@ function MainDriverApp() {
   const [wallet, setWallet] = useState(0);
   const [bank, setBank] = useState({ bank: 'BCA', number: '-', holder: '-' });
   const [history, setHistory] = useState([]);
+  const [walletTx, setWalletTx] = useState([]);
+  const [rateCustomerOrder, setRateCustomerOrder] = useState(null);
+  const [rateStars, setRateStars] = useState(5);
+  const [rateReview, setRateReview] = useState('');
   const [offeredOrder, setOfferedOrder] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
   const [toast, setToast] = useState(null);
@@ -76,23 +80,24 @@ function MainDriverApp() {
         }
       }
     }, 15000);
-    const handleManualRefresh = async () => {
-    if (!session?.token) return;
-    try {
-      const res = await DriverApi.incomingOrders(session.token);
-      setActiveOrder(res.active_order || null);
-      setOfferedOrder(res.offered_order || null);
-      await loadHistory(session.token);
-      showToast('Data berhasil diperbarui.', 'info');
-    } catch (_) {}
-  };
-
-  return () => clearInterval(id);
+    return () => clearInterval(id);
   }, [session, sessionExpiresAt, activeOrder]);
 
-  // Send real GPS location to backend every 15 seconds while logged in & online
+  // Android Hardware Back Button handler
   useEffect(() => {
-    if (!session?.token || !isOnline) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (session && activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [session, activeTab]);
+
+  // Send real GPS location to backend (5s during active trip, 15s when idle online)
+  useEffect(() => {
+    if (!session?.token || (!isOnline && !activeOrder)) return;
     const sendLoc = async () => {
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
@@ -103,20 +108,9 @@ function MainDriverApp() {
       } catch (_) {}
     };
     sendLoc();
-    const id = setInterval(sendLoc, 15000);
-    const handleManualRefresh = async () => {
-    if (!session?.token) return;
-    try {
-      const res = await DriverApi.incomingOrders(session.token);
-      setActiveOrder(res.active_order || null);
-      setOfferedOrder(res.offered_order || null);
-      await loadHistory(session.token);
-      showToast('Data berhasil diperbarui.', 'info');
-    } catch (_) {}
-  };
-
-  return () => clearInterval(id);
-  }, [session?.token, isOnline]);
+    const id = setInterval(sendLoc, activeOrder ? 5000 : 15000);
+    return () => clearInterval(id);
+  }, [session?.token, isOnline, Boolean(activeOrder)]);
 
   // Poll sequential incoming orders & active order status every 5 seconds
   useEffect(() => {
@@ -142,18 +136,7 @@ function MainDriverApp() {
     };
     poll();
     const id = setInterval(poll, 5000);
-    const handleManualRefresh = async () => {
-    if (!session?.token) return;
-    try {
-      const res = await DriverApi.incomingOrders(session.token);
-      setActiveOrder(res.active_order || null);
-      setOfferedOrder(res.offered_order || null);
-      await loadHistory(session.token);
-      showToast('Data berhasil diperbarui.', 'info');
-    } catch (_) {}
-  };
-
-  return () => clearInterval(id);
+    return () => clearInterval(id);
   }, [session?.token, isOnline]);
 
   const loadHistory = async (tkn) => {
@@ -172,6 +155,11 @@ function MainDriverApp() {
             }))
         );
       }
+    } catch (_) {}
+    try {
+      const wRes = await DriverApi.walletTransactions(tkn);
+      if (typeof wRes.wallet_balance === 'number') setWallet(wRes.wallet_balance);
+      if (wRes.transactions) setWalletTx(wRes.transactions);
     } catch (_) {}
   };
 
@@ -250,8 +238,14 @@ function MainDriverApp() {
           setWallet(res.driver_wallet_balance);
         }
         setTrips((prev) => prev + 1);
+        const completedOrderObj = activeOrder;
         setActiveOrder(null);
         loadHistory(session.token);
+        if (completedOrderObj) {
+          setRateCustomerOrder(completedOrderObj);
+          setRateStars(5);
+          setRateReview('');
+        }
         const msg =
           activeOrder?.payment_method === 'Tunai'
             ? `Order Tunai selesai! Komisi Rp ${comm.toLocaleString('id-ID')} dipotong dari saldo.`
@@ -365,7 +359,14 @@ function MainDriverApp() {
             />
           )}
           {activeTab === 'earnings' && (
-            <DriverEarningsScreen wallet={wallet} bank={bank} history={history} onPayout={handlePayout} />
+            <DriverEarningsScreen
+              wallet={wallet}
+              bank={bank}
+              history={history}
+              transactions={walletTx}
+              onRefresh={() => loadHistory(session.token)}
+              onPayout={handlePayout}
+            />
           )}
           {activeTab === 'history' && <DriverHistoryScreen history={history} />}
           {activeTab === 'profile' && (
@@ -403,6 +404,51 @@ function MainDriverApp() {
           </View>
         </View>
       )}
+
+      {/* POST-TRIP RATE PASSENGER MODAL (1-5 STARS) */}
+      <Modal visible={Boolean(rateCustomerOrder)} transparent animationType="fade" statusBarTranslucent>
+        <View style={{ flex: 1, backgroundColor: 'rgba(8,27,58,0.65)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#FFF', borderRadius: 24, padding: 20, gap: 10 }}>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark, textAlign: 'center' }}>
+              Beri Bintang untuk Penumpang
+            </Text>
+            <Text style={{ fontSize: 12, color: COLORS.muted, textAlign: 'center' }}>
+              Nilai penumpang {rateCustomerOrder?.customer_name || ''} (skala 1 – 5 bintang)
+            </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginVertical: 4 }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <TouchableOpacity key={n} onPress={() => setRateStars(n)} style={{ padding: 4 }}>
+                  <Ionicons name={n <= rateStars ? 'star' : 'star-outline'} size={34} color={n <= rateStars ? COLORS.yellow : '#CBD5E1'} />
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 42, fontSize: 12, color: '#000' }}
+              value={rateReview}
+              onChangeText={setRateReview}
+              placeholder="Catatan singkat (opsional)"
+              placeholderTextColor="#64748B"
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity style={{ flex: 1, backgroundColor: '#F1F5F9', borderRadius: 12, paddingVertical: 12, alignItems: 'center' }} onPress={() => setRateCustomerOrder(null)}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted }}>Lewati</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 2, backgroundColor: COLORS.blue, borderRadius: 12, paddingVertical: 12, alignItems: 'center' }}
+                onPress={async () => {
+                  try {
+                    await DriverApi.rateOrder(rateCustomerOrder.id, rateStars, rateReview.trim() || null, session.token);
+                    showToast('Terima kasih atas penilaian Anda untuk Penumpang!', 'success');
+                  } catch (_) {}
+                  setRateCustomerOrder(null);
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFF' }}>Kirim ({rateStars} ★)</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {toast && (
         <View

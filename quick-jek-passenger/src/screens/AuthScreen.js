@@ -20,6 +20,7 @@ export default function AuthScreen({ onAuthenticated, showToast }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
 
   // Register state
   const [regName, setRegName] = useState('');
@@ -37,10 +38,26 @@ export default function AuthScreen({ onAuthenticated, showToast }) {
     setLoading(true);
     try {
       const res = await PassengerApi.login(identifier.trim(), password);
-      onAuthenticated({ token: res.token, user: res.user });
+      onAuthenticated({ token: res.token, user: res.user, rememberMe });
       showToast(`Selamat datang kembali, ${res.user.name}!`, 'success');
     } catch (err) {
       showToast(err.message || 'Gagal masuk. Periksa email/HP dan password.', 'warning');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!identifier.trim()) {
+      showToast('Masukkan email atau nomor HP Anda terlebih dahulu.', 'warning');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await PassengerApi.forgotPassword(identifier.trim());
+      showToast(res.message || 'Permintaan lupa password dikirim ke Admin.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Akun tidak ditemukan.', 'warning');
     } finally {
       setLoading(false);
     }
@@ -155,6 +172,16 @@ export default function AuthScreen({ onAuthenticated, showToast }) {
                   size={18}
                   color={COLORS.mutedLight}
                 />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+              <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} onPress={() => setRememberMe(!rememberMe)}>
+                <Ionicons name={rememberMe ? 'checkbox' : 'square-outline'} size={20} color={COLORS.blue} />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>Ingat Saya</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleForgotPassword}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.blue }}>Lupa Password?</Text>
               </TouchableOpacity>
             </View>
 

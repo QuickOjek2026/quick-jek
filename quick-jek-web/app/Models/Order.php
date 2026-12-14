@@ -34,6 +34,12 @@ class Order extends Model
         'pickup_barcode_required',
         'pickup_barcode',
         'pickup_barcode_verified',
+        'driver_rating',
+        'driver_review',
+        'customer_rating',
+        'customer_review',
+        'app_fee',
+        'completed_at',
     ];
 
     protected function casts(): array
@@ -50,6 +56,10 @@ class Order extends Model
             'rejected_driver_ids' => 'array',
             'pickup_barcode_required' => 'boolean',
             'pickup_barcode_verified' => 'boolean',
+            'driver_rating' => 'integer',
+            'customer_rating' => 'integer',
+            'app_fee' => 'integer',
+            'completed_at' => 'datetime',
         ];
     }
 

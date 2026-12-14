@@ -40,6 +40,8 @@ class User extends Authenticatable
         'stnk_photo',
         'sim_photo',
         'ktp_photo',
+        'password_reset_requested',
+        'password_reset_requested_at',
         'current_lat',
         'current_lng',
     ];
@@ -59,6 +61,8 @@ class User extends Authenticatable
             'pickup_barcode_enabled' => 'boolean',
             'is_active' => 'boolean',
             'is_online' => 'boolean',
+            'password_reset_requested' => 'boolean',
+            'password_reset_requested_at' => 'datetime',
             'wallet_balance' => 'integer',
             'points' => 'integer',
             'today_income' => 'integer',

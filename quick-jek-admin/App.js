@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  BackHandler,
   Image,
   Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -28,10 +31,12 @@ function MainAdminApp() {
   const [password, setPassword] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('acc'); // acc | topup | chat | points
+  const [activeTab, setActiveTab] = useState('acc'); // acc | users | topup | chat | points
   const [data, setData] = useState({
     pending_users: [],
+    all_users: [],
     topups: [],
+    wallet_transactions: [],
     map_points: [],
     orders: [],
     support_threads: [],
@@ -61,6 +66,9 @@ function MainAdminApp() {
   const [refreshing, setRefreshing] = useState(false);
   const [timeoutMinutes, setTimeoutMinutes] = useState('5');
   const [timeoutSaving, setTimeoutSaving] = useState(false);
+  const [appFeeEnabled, setAppFeeEnabled] = useState(false);
+  const [appFeeAmount, setAppFeeAmount] = useState('2000');
+  const [appFeeSaving, setAppFeeSaving] = useState(false);
 
   // Notification watermark refs
   const lastSeenRef = useRef({
@@ -80,6 +88,26 @@ function MainAdminApp() {
     initQuickJekNotifications();
   }, []);
 
+  // Android Hardware Back Button handler
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (proofModalImg) {
+        setProofModalImg(null);
+        return true;
+      }
+      if (activeThreadUserId) {
+        setActiveThreadUserId(null);
+        return true;
+      }
+      if (session && activeTab !== 'acc') {
+        setActiveTab('acc');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [session, activeTab, activeThreadUserId, proofModalImg]);
+
   const fetchOverview = async (tkn = null) => {
     const authToken = tkn || session?.token;
     if (!authToken) return;
@@ -88,6 +116,8 @@ function MainAdminApp() {
       setData(res);
       if (res.qr_label && !qrLabel) setQrLabel(res.qr_label);
       if (res.order_offer_timeout_minutes) setTimeoutMinutes(String(res.order_offer_timeout_minutes));
+      if (typeof res.app_fee_enabled === 'boolean') setAppFeeEnabled(res.app_fee_enabled);
+      if (typeof res.app_fee_amount === 'number') setAppFeeAmount(String(res.app_fee_amount));
 
       const c = res.counters || {};
       const seen = lastSeenRef.current;
@@ -272,6 +302,60 @@ function MainAdminApp() {
     }
   };
 
+  const handleSaveAppFee = async () => {
+    const amt = parseInt(String(appFeeAmount).replace(/\D/g, ''), 10) || 0;
+    setAppFeeSaving(true);
+    try {
+      const res = await AdminApi.updateAppFee(appFeeEnabled, amt, session.token);
+      showToast(res.message || 'Biaya aplikasi disimpan!', 'success');
+      fetchOverview();
+    } catch (err) {
+      showToast(err.message || 'Gagal menyimpan biaya aplikasi.', 'warning');
+    } finally {
+      setAppFeeSaving(false);
+    }
+  };
+
+  const handleToggleUser = async (id) => {
+    try {
+      const res = await AdminApi.toggleUserActive(id, session.token);
+      showToast(res.message, 'info');
+      fetchOverview();
+    } catch (err) {
+      showToast(err.message || 'Gagal mengubah status akun.', 'warning');
+    }
+  };
+
+  const handleResetUserPwd = async (u) => {
+    try {
+      const res = await AdminApi.resetUserPassword(u.id, session.token);
+      Alert.alert('Password Baru Dibuat', `Akun: ${u.name}\nEmail: ${u.email}\nPassword Baru: ${res.new_password}`);
+      fetchOverview();
+    } catch (err) {
+      showToast(err.message || 'Gagal reset password.', 'warning');
+    }
+  };
+
+  const handleReplaceDriverDoc = async (userId, field, label) => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Izin galeri diperlukan.', 'warning');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.4, base64: true });
+      if (!res.canceled && res.assets && res.assets[0]) {
+        const asset = res.assets[0];
+        const mime = asset.mimeType || 'image/jpeg';
+        await AdminApi.updateDriverPhotos(userId, { [field]: `data:${mime};base64,${asset.base64}` }, session.token);
+        showToast(`Foto ${label} driver berhasil diperbarui!`, 'success');
+        fetchOverview();
+      }
+    } catch (err) {
+      showToast(err.message || `Gagal memperbarui foto ${label}.`, 'warning');
+    }
+  };
+
   const activeThread = (data.support_threads || []).find((t) => t.user_id === activeThreadUserId);
 
   if (!session) {
@@ -412,6 +496,49 @@ function MainAdminApp() {
           </>
         )}
 
+        {activeTab === 'users' && (
+          <>
+            <Text style={styles.secTitle}>Kelola Akun Penumpang & Driver ({(data.all_users || []).length})</Text>
+            {(data.all_users || []).map((u) => (
+              <View key={u.id} style={[styles.card, u.password_reset_requested && { borderColor: COLORS.yellow, borderWidth: 2 }]}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>{u.name} ★ {Number(u.rating ?? 5).toFixed(1)}</Text>
+                  <View style={[styles.badge, u.is_active ? { backgroundColor: '#DCFCE7' } : { backgroundColor: '#FEE2E2' }]}>
+                    <Text style={[styles.badgeText, u.is_active ? { color: '#15803D' } : { color: COLORS.red }]}>
+                      {u.is_active ? 'Aktif' : 'Nonaktif'}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.cardSub}>{u.role.toUpperCase()} • {u.email} • {u.phone}</Text>
+                <Text style={[styles.cardSub, { color: COLORS.blue, fontWeight: '800' }]}>
+                  Saldo: Rp {(u.wallet_balance || 0).toLocaleString('id-ID')}
+                </Text>
+                {u.password_reset_requested && (
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#D97706' }}>⚠ Pengguna meminta reset Lupa Password</Text>
+                )}
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
+                  <TouchableOpacity style={styles.rejectBtn} onPress={() => handleToggleUser(u.id)}>
+                    <Text style={styles.rejectBtnText}>{u.is_active ? 'Nonaktifkan' : 'Aktifkan'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.approveBtn} onPress={() => handleResetUserPwd(u)}>
+                    <Text style={styles.approveBtnText}>Generate Password</Text>
+                  </TouchableOpacity>
+                </View>
+                {u.role === 'driver' && (
+                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                    <TouchableOpacity style={[styles.delBtn, { flex: 1, alignItems: 'center', backgroundColor: COLORS.lightBlue }]} onPress={() => handleReplaceDriverDoc(u.id, 'ktp_photo', 'KTP')}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.blue }}>Ubah Foto KTP</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.delBtn, { flex: 1, alignItems: 'center', backgroundColor: COLORS.lightBlue }]} onPress={() => handleReplaceDriverDoc(u.id, 'stnk_photo', 'STNK')}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.blue }}>Ubah Foto STNK</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            ))}
+          </>
+        )}
+
         {activeTab === 'topup' && (
           <>
             {/* Static QR Upload Card */}
@@ -457,6 +584,26 @@ function MainAdminApp() {
                       </TouchableOpacity>
                     </View>
                   )}
+                </View>
+              ))
+            )}
+
+            <Text style={[styles.secTitle, { marginTop: 6 }]}>Riwayat Saldo Masuk & Keluar</Text>
+            {(data.wallet_transactions || []).length === 0 ? (
+              <View style={styles.emptyCard}><Text style={styles.emptyText}>Belum ada mutasi saldo.</Text></View>
+            ) : (
+              data.wallet_transactions.map((tx) => (
+                <View key={tx.id} style={[styles.card, styles.rowBetween]}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.cardTitle}>{tx.user_name} ({tx.user_role})</Text>
+                    <Text style={styles.cardSub}>{tx.description}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: tx.type === 'credit' ? '#16A34A' : COLORS.red }}>
+                      {tx.type === 'credit' ? '+' : '-'}Rp {(tx.amount || 0).toLocaleString('id-ID')}
+                    </Text>
+                    <Text style={styles.cardSub}>Saldo: Rp {(tx.balance_after || 0).toLocaleString('id-ID')}</Text>
+                  </View>
                 </View>
               ))
             )}
@@ -531,6 +678,35 @@ function MainAdminApp() {
               </View>
             </View>
 
+            {/* Biaya Aplikasi Penumpang (Aktif/Nonaktif) */}
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Biaya Aplikasi Penumpang</Text>
+                  <Text style={styles.cardSub}>Aktifkan atau nonaktifkan biaya aplikasi pada setiap pesanan.</Text>
+                </View>
+                <Switch
+                  value={appFeeEnabled}
+                  onValueChange={setAppFeeEnabled}
+                  trackColor={{ false: '#CBD5E1', true: COLORS.blue }}
+                  thumbColor={COLORS.yellow}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>Rp</Text>
+                <TextInput
+                  style={[styles.input, { flex: 1, fontWeight: '800' }]}
+                  keyboardType="numeric"
+                  value={appFeeAmount}
+                  onChangeText={setAppFeeAmount}
+                  placeholder="2000"
+                />
+                <TouchableOpacity style={[styles.approveBtn, { flex: 1 }]} onPress={handleSaveAppFee} disabled={appFeeSaving}>
+                  {appFeeSaving ? <ActivityIndicator color="#FFF" /> : <Text style={styles.approveBtnText}>Simpan Biaya</Text>}
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Tambah Titik Poin Peta</Text>
               <Text style={styles.label}>Nama Titik Poin</Text>
@@ -564,9 +740,10 @@ function MainAdminApp() {
       <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         {[
           { key: 'acc', label: `ACC (${(data.pending_users || []).length})`, icon: 'person-add' },
-          { key: 'topup', label: `Top Up (${pendingTopupsCount})`, icon: 'wallet' },
+          { key: 'users', label: 'Akun', icon: 'people' },
+          { key: 'topup', label: `Saldo (${pendingTopupsCount})`, icon: 'wallet' },
           { key: 'chat', label: 'Chat', icon: 'chatbubbles' },
-          { key: 'points', label: 'Titik Poin', icon: 'location' },
+          { key: 'points', label: 'Atur', icon: 'settings' },
         ].map((t) => {
           const active = activeTab === t.key;
           return (

@@ -33,6 +33,12 @@ export const DriverApi = {
       method: 'POST',
       body: JSON.stringify({ ...payload, role: 'driver' }),
     }),
+  forgotPassword: (identifier) =>
+    request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  walletTransactions: (token) =>
+    request('/wallet/transactions', { method: 'GET' }, token),
+  rateOrder: (orderId, rating, review, token) =>
+    request(`/orders/${orderId}/rate`, { method: 'POST', body: JSON.stringify({ rating, review }) }, token),
   logout: (token) =>
     request('/auth/logout', { method: 'POST' }, token),
   updateLocation: (lat, lng, token) =>

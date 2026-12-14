@@ -190,7 +190,12 @@ export default function DriverHomeScreen({
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.routeCap}>PELANGGAN</Text>
-                  <Text style={styles.custName}>{activeOrder.customer_name}</Text>
+                  <Text style={styles.custName}>
+                    {activeOrder.customer_name} ★ {Number(activeOrder.customer_profile?.rating ?? 5).toFixed(1)}
+                  </Text>
+                  {!!activeOrder.customer_profile?.phone && (
+                    <Text style={styles.custMeta}>HP: {activeOrder.customer_profile.phone}</Text>
+                  )}
                 </View>
                 <TouchableOpacity style={styles.chatBtn} onPress={() => setChatMode('order')}>
                   <Ionicons name="chatbubble-ellipses" size={15} color={COLORS.dark} />
@@ -296,7 +301,14 @@ export default function DriverHomeScreen({
                   <Text style={styles.fareCaption}>ONGKOS PESANAN</Text>
                   <Text style={styles.fareValue}>Rp {(offeredOrder.fare || 0).toLocaleString('id-ID')}</Text>
                 </View>
-                <Text style={styles.custSmall}>{offeredOrder.customer_name}</Text>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={styles.custSmall}>
+                    {offeredOrder.customer_name} ★ {Number(offeredOrder.customer_profile?.rating ?? 5).toFixed(1)}
+                  </Text>
+                  {!!offeredOrder.customer_profile?.phone && (
+                    <Text style={{ fontSize: 10, color: COLORS.muted }}>{offeredOrder.customer_profile.phone}</Text>
+                  )}
+                </View>
               </View>
 
               <View style={{ gap: 8, marginBottom: 14 }}>

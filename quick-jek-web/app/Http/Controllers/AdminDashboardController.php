@@ -10,7 +10,9 @@ use App\Models\ServiceSetting;
 use App\Models\SupportTicket;
 use App\Models\TopupRequest;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class AdminDashboardController extends Controller
 {
@@ -23,6 +25,8 @@ class AdminDashboardController extends Controller
         $tickets = SupportTicket::latest()->get();
         $topups = TopupRequest::latest()->get();
         $mapPoints = MapPoint::latest()->get();
+        $managedUsers = User::whereIn('role', ['customer', 'driver'])->latest()->get();
+        $walletTransactions = WalletTransaction::latest()->limit(100)->get();
 
         // Group support chat messages by user_id
         $supportMessages = ChatMessage::where('room_type', 'support')
@@ -51,11 +55,15 @@ class AdminDashboardController extends Controller
         $topupQrImage = AppSetting::getValue('topup_qris_image');
         $topupQrLabel = AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek');
         $orderOfferTimeoutMinutes = (int) AppSetting::getValue('order_offer_timeout_minutes', '5');
+        $appFeeEnabled = AppSetting::getValue('app_fee_enabled', '0') === '1';
+        $appFeeAmount = (int) AppSetting::getValue('app_fee_amount', '2000');
 
         return view('admin.dashboard', [
             'orders' => $orders,
             'pendingDrivers' => $pendingDrivers,
             'onlineDrivers' => $onlineDrivers,
+            'managedUsers' => $managedUsers,
+            'walletTransactions' => $walletTransactions,
             'services' => $services,
             'tickets' => $tickets,
             'topups' => $topups,
@@ -68,6 +76,8 @@ class AdminDashboardController extends Controller
             'topupQrImage' => $topupQrImage,
             'topupQrLabel' => $topupQrLabel,
             'orderOfferTimeoutMinutes' => $orderOfferTimeoutMinutes,
+            'appFeeEnabled' => $appFeeEnabled,
+            'appFeeAmount' => $appFeeAmount,
         ]);
     }
 
@@ -133,6 +143,7 @@ class AdminDashboardController extends Controller
         if ($user) {
             $user->wallet_balance += $topup->amount;
             $user->save();
+            WalletTransaction::record($user, 'credit', $topup->amount, 'Top Up QuickPay Disetujui Admin');
         }
 
         $topup->status = 'approved';
@@ -245,5 +256,64 @@ class AdminDashboardController extends Controller
         $point->delete();
 
         return back()->with('success', "Titik poin '{$name}' berhasil dihapus.")->with('active_tab', 'mappoints');
+    }
+
+    public function updateAppFee(Request $request)
+    {
+        $request->validate([
+            'amount' => 'required|integer|min:0|max:50000',
+        ]);
+        $enabled = $request->boolean('enabled');
+        AppSetting::setValue('app_fee_enabled', $enabled ? '1' : '0');
+        AppSetting::setValue('app_fee_amount', (string) (int) $request->amount);
+
+        return back()->with('success', $enabled
+            ? 'Biaya aplikasi penumpang diaktifkan: Rp ' . number_format((int) $request->amount, 0, ',', '.')
+            : 'Biaya aplikasi penumpang dinonaktifkan.')
+            ->with('active_tab', 'tariffs');
+    }
+
+    public function toggleUserActive(int $id)
+    {
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
+        $user->is_active = ! $user->is_active;
+        if (! $user->is_active) {
+            $user->api_token = null;
+            $user->is_online = false;
+        }
+        $user->save();
+
+        return back()->with('success', $user->is_active ? "Akun {$user->name} diaktifkan." : "Akun {$user->name} dinonaktifkan.")
+            ->with('active_tab', 'users');
+    }
+
+    public function resetUserPassword(int $id)
+    {
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
+        $newPassword = 'QJ' . random_int(100000, 999999);
+        $user->password = Hash::make($newPassword);
+        $user->password_reset_requested = false;
+        $user->password_reset_requested_at = null;
+        $user->save();
+
+        return back()->with('success', "Password baru untuk {$user->name} ({$user->email}): {$newPassword} — silakan berikan kepada pengguna.")
+            ->with('active_tab', 'users');
+    }
+
+    public function updateDriverPhotos(Request $request, int $id)
+    {
+        $user = User::where('role', 'driver')->findOrFail($id);
+        foreach (['ktp_photo', 'stnk_photo'] as $field) {
+            if ($request->hasFile($field)) {
+                $file = $request->file($field);
+                $mime = $file->getMimeType() ?: 'image/jpeg';
+                $b64 = base64_encode(file_get_contents($file->getRealPath()));
+                $user->$field = "data:{$mime};base64,{$b64}";
+            }
+        }
+        $user->save();
+
+        return back()->with('success', "Foto KTP/STNK untuk driver {$user->name} berhasil diperbarui!")
+            ->with('active_tab', 'users');
     }
 }

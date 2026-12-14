@@ -9,8 +9,10 @@ use App\Models\MapPoint;
 use App\Models\Order;
 use App\Models\Promo;
 use App\Models\ServiceSetting;
+use App\Models\SupportTicket;
 use App\Models\TopupRequest;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -341,12 +343,26 @@ class QuickJekApiController extends Controller
         return response()->json(['pickup_barcode_enabled' => $user->pickup_barcode_enabled, 'user' => $user]);
     }
 
+    private function getAppFeeConfig(): array
+    {
+        $enabled = AppSetting::getValue('app_fee_enabled', '0') === '1';
+        $amount = max(0, (int) AppSetting::getValue('app_fee_amount', '2000'));
+        return [
+            'enabled' => $enabled,
+            'amount' => $amount,
+            'effective_fee' => $enabled ? $amount : 0,
+        ];
+    }
+
     public function tariffs()
     {
+        $fee = $this->getAppFeeConfig();
         return response()->json([
             'services' => ServiceSetting::all(),
             'promos' => Promo::where('is_active', true)->latest()->get(),
             'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
+            'app_fee_enabled' => $fee['enabled'],
+            'app_fee_amount' => $fee['amount'],
         ]);
     }
 
@@ -448,17 +464,13 @@ class QuickJekApiController extends Controller
                 $appliedCode = $promo->code;
             }
         }
-        $finalFare = max(5000, $rawFare - $discount);
+        $feeCfg = $this->getAppFeeConfig();
+        $appFee = $feeCfg['effective_fee'];
+        $finalFare = max(5000, $rawFare - $discount) + $appFee;
         $paymentMethod = $request->input('payment_method', 'QuickPay');
 
         if ($paymentMethod === 'QuickPay' && $user->wallet_balance < $finalFare) {
             return response()->json(['message' => 'Saldo QuickPay tidak mencukupi. Silakan Top Up terlebih dahulu.'], 422);
-        }
-
-        if ($paymentMethod === 'QuickPay') {
-            $user->wallet_balance -= $finalFare;
-            $user->points += 25;
-            $user->save();
         }
 
         $barcodeRequired = (bool) $request->input('pickup_barcode_required', false);
@@ -480,6 +492,7 @@ class QuickJekApiController extends Controller
             'dropoff_lng' => $request->dropoff_lng,
             'distance_km' => $request->distance_km,
             'fare' => $finalFare,
+            'app_fee' => $appFee,
             'payment_method' => $paymentMethod,
             'promo_code' => $appliedCode,
             'discount_amount' => $discount,
@@ -491,6 +504,13 @@ class QuickJekApiController extends Controller
             'pickup_barcode_verified' => false,
             'rejected_driver_ids' => [],
         ]);
+
+        if ($paymentMethod === 'QuickPay') {
+            $user->wallet_balance -= $finalFare;
+            $user->points += 25;
+            $user->save();
+            WalletTransaction::record($user, 'debit', $finalFare, "Pembayaran Order #{$order->order_code}", $order->id);
+        }
 
         // Dispatch sequentially to nearest online driver with 5-minute window
         $this->assignNextDriver($order);
@@ -543,6 +563,9 @@ class QuickJekApiController extends Controller
         }
 
         $order->status = $status;
+        if ($status === 'completed') {
+            $order->completed_at = now();
+        }
         $order->save();
 
         $mustLogout = false;
@@ -555,25 +578,28 @@ class QuickJekApiController extends Controller
                 $isCash = strcasecmp((string) $order->payment_method, 'Tunai') === 0;
 
                 if ($isCash) {
-                    // Cash payment: passenger wallet NOT deducted; driver collects cash & driver wallet deducted by commission
                     $driver->wallet_balance -= $commission;
                     $driver->today_income += $netIncome;
                     $commissionDeducted = $commission;
                 } else {
-                    // QuickPay: passenger wallet deducted on create; driver receives net fare after commission
                     $driver->wallet_balance += $netIncome;
                     $driver->today_income += $netIncome;
                     $commissionDeducted = $commission;
                 }
                 $driver->today_trips += 1;
 
-                // Enforce deferred 3-hour session logout once active order completes
                 if ($driver->driver_session_expires_at && now()->greaterThanOrEqualTo($driver->driver_session_expires_at)) {
                     $driver->api_token = null;
                     $driver->is_online = false;
                     $mustLogout = true;
                 }
                 $driver->save();
+
+                if ($isCash && $commission > 0) {
+                    WalletTransaction::record($driver, 'debit', $commission, "Potongan Komisi Cash Order #{$order->order_code}", $order->id);
+                } elseif (! $isCash && $netIncome > 0) {
+                    WalletTransaction::record($driver, 'credit', $netIncome, "Pendapatan Order QuickPay #{$order->order_code}", $order->id);
+                }
             }
         }
 
@@ -612,6 +638,7 @@ class QuickJekApiController extends Controller
             if ($cust) {
                 $cust->wallet_balance += $order->fare;
                 $cust->save();
+                WalletTransaction::record($cust, 'credit', $order->fare, "Refund Batal Order #{$order->order_code}", $order->id);
             }
         }
 
@@ -668,9 +695,24 @@ class QuickJekApiController extends Controller
                 ->first();
         }
 
+        $attachCustomer = function (?Order $ord) {
+            if (! $ord) return null;
+            $arr = $ord->toArray();
+            $cust = $ord->customer_id ? User::find($ord->customer_id) : null;
+            $arr['customer_profile'] = [
+                'id' => $cust?->id,
+                'name' => $cust?->name ?? $ord->customer_name,
+                'phone' => $cust?->phone ?? '-',
+                'rating' => $cust?->rating ?? 5.0,
+            ];
+            return $arr;
+        };
+
         return response()->json([
-            'active_order' => $activeOrder,
-            'offered_order' => $offeredOrder,
+            'active_order' => $attachCustomer($activeOrder),
+            'offered_order' => $attachCustomer($offeredOrder),
+            'driver_wallet_balance' => $driver->wallet_balance,
+            'driver_today_income' => $driver->today_income,
             'session_expires_at' => $driver->driver_session_expires_at?->toIso8601String(),
         ]);
     }
@@ -765,6 +807,9 @@ class QuickJekApiController extends Controller
         $amount = $driver->wallet_balance;
         $driver->wallet_balance = 0;
         $driver->save();
+        if ($amount > 0) {
+            WalletTransaction::record($driver, 'debit', $amount, "Penarikan Dana ke {$driver->bank_name} ({$driver->bank_account_number})");
+        }
 
         return response()->json([
             'withdrawn_amount' => $amount,
@@ -878,6 +923,19 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Akses chat ditolak.'], 403);
         }
 
+        // Auto-expire order chat 24 hours after completion
+        if ($order->status === 'completed') {
+            $doneAt = $order->completed_at ?? $order->updated_at;
+            if ($doneAt && now()->diffInHours($doneAt) >= 24) {
+                ChatMessage::where('room_type', 'order')->where('order_id', $order->id)->delete();
+                return response()->json([
+                    'order' => $order->only(['id', 'order_code', 'customer_name', 'driver_name', 'status']),
+                    'messages' => [],
+                    'expired' => true,
+                ]);
+            }
+        }
+
         $messages = ChatMessage::where('room_type', 'order')
             ->where('order_id', $order->id)
             ->orderBy('id', 'asc')
@@ -886,6 +944,7 @@ class QuickJekApiController extends Controller
         return response()->json([
             'order' => $order->only(['id', 'order_code', 'customer_name', 'driver_name', 'status']),
             'messages' => $messages,
+            'expired' => false,
         ]);
     }
 
@@ -1008,15 +1067,27 @@ class QuickJekApiController extends Controller
         }
         usort($supportThreads, fn ($a, $b) => $b['last_id'] <=> $a['last_id']);
 
+        $allUsers = User::whereIn('role', ['customer', 'driver'])
+            ->latest()
+            ->limit(100)
+            ->get(['id', 'name', 'email', 'phone', 'role', 'is_active', 'driver_status', 'rating', 'wallet_balance', 'vehicle_type', 'plate_number', 'driver_photo', 'stnk_photo', 'sim_photo', 'ktp_photo', 'password_reset_requested', 'password_reset_requested_at', 'created_at']);
+
+        $walletTransactions = WalletTransaction::latest()->limit(80)->get();
+        $feeCfg = $this->getAppFeeConfig();
+
         return response()->json([
             'pending_users' => $pendingUsers,
+            'all_users' => $allUsers,
             'topups' => $topups,
+            'wallet_transactions' => $walletTransactions,
             'map_points' => $mapPoints,
             'orders' => $orders,
             'support_threads' => $supportThreads,
             'qr_image' => AppSetting::getValue('topup_qris_image'),
             'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
             'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
+            'app_fee_enabled' => $feeCfg['enabled'],
+            'app_fee_amount' => $feeCfg['amount'],
             'counters' => [
                 'pending_users_count' => $pendingUsers->count(),
                 'latest_pending_user_id' => $pendingUsers->max('id') ?? 0,
@@ -1061,6 +1132,7 @@ class QuickJekApiController extends Controller
         if ($user) {
             $user->wallet_balance += $topup->amount;
             $user->save();
+            WalletTransaction::record($user, 'credit', $topup->amount, 'Top Up QuickPay Disetujui Admin');
         }
         $topup->status = 'approved';
         $topup->admin_note = 'Dikonfirmasi oleh ' . $admin->name;
@@ -1182,6 +1254,189 @@ class QuickJekApiController extends Controller
         return response()->json([
             'message' => "Waktu batas terima orderan driver diubah menjadi {$request->minutes} menit.",
             'order_offer_timeout_minutes' => (int) $request->minutes,
+        ]);
+    }
+
+    public function forgotPassword(Request $request)
+    {
+        $request->validate(['identifier' => 'required|string']);
+        $id = trim($request->identifier);
+        $user = User::where(function ($q) use ($id) {
+            $q->where('email', $id)->orWhere('phone', $id);
+        })->whereIn('role', ['customer', 'driver'])->first();
+
+        if (! $user) {
+            return response()->json(['message' => 'Akun dengan email/HP tersebut tidak ditemukan.'], 404);
+        }
+
+        $user->password_reset_requested = true;
+        $user->password_reset_requested_at = now();
+        $user->save();
+
+        return response()->json([
+            'message' => 'Permintaan lupa password dikirim ke Admin! Silakan hubungi Admin untuk mendapatkan password baru Anda.',
+        ]);
+    }
+
+    public function walletTransactions(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        return response()->json([
+            'wallet_balance' => $user->wallet_balance,
+            'transactions' => WalletTransaction::where('user_id', $user->id)
+                ->latest()
+                ->limit(50)
+                ->get(),
+        ]);
+    }
+
+    public function rateOrder(Request $request, int $id)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $request->validate([
+            'rating' => 'required|integer|min:1|max:5',
+            'review' => 'nullable|string|max:255',
+        ]);
+
+        $order = Order::findOrFail($id);
+        if ($order->status !== 'completed') {
+            return response()->json(['message' => 'Penilaian hanya bisa diberikan setelah pesanan selesai.'], 422);
+        }
+
+        if ($user->id === $order->customer_id) {
+            $order->driver_rating = (int) $request->rating;
+            $order->driver_review = $request->review;
+            $order->save();
+
+            if ($order->driver_id) {
+                $avg = Order::where('driver_id', $order->driver_id)->whereNotNull('driver_rating')->avg('driver_rating');
+                if ($avg) {
+                    User::where('id', $order->driver_id)->update(['rating' => round($avg, 2)]);
+                }
+            }
+            return response()->json(['message' => 'Terima kasih atas penilaian Anda untuk Driver!', 'order' => $order]);
+        }
+
+        if ($user->id === $order->driver_id) {
+            $order->customer_rating = (int) $request->rating;
+            $order->customer_review = $request->review;
+            $order->save();
+
+            if ($order->customer_id) {
+                $avg = Order::where('customer_id', $order->customer_id)->whereNotNull('customer_rating')->avg('customer_rating');
+                if ($avg) {
+                    User::where('id', $order->customer_id)->update(['rating' => round($avg, 2)]);
+                }
+            }
+            return response()->json(['message' => 'Terima kasih atas penilaian Anda untuk Penumpang!', 'order' => $order]);
+        }
+
+        return response()->json(['message' => 'Akses ditolak.'], 403);
+    }
+
+    public function complainOrder(Request $request, int $id)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $request->validate(['subject' => 'required|string|max:255']);
+        $order = Order::findOrFail($id);
+
+        $ticket = SupportTicket::create([
+            'ticket_code' => 'TKT-' . strtoupper(Str::random(5)),
+            'service_label' => $order->service_label . " (#{$order->order_code})",
+            'subject' => trim($request->subject),
+            'reporter_name' => $user->name,
+            'status' => 'open',
+        ]);
+
+        return response()->json([
+            'message' => "Komplain #{$ticket->ticket_code} berhasil dikirim ke Admin!",
+            'ticket' => $ticket,
+        ], 201);
+    }
+
+    public function adminToggleUserActive(Request $request, int $id)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
+        $user->is_active = ! $user->is_active;
+        if (! $user->is_active) {
+            $user->api_token = null;
+            $user->is_online = false;
+        }
+        $user->save();
+
+        return response()->json([
+            'message' => $user->is_active ? "Akun {$user->name} diaktifkan." : "Akun {$user->name} dinonaktifkan.",
+            'user' => $user,
+        ]);
+    }
+
+    public function adminResetUserPassword(Request $request, int $id)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
+        $newPassword = 'QJ' . random_int(100000, 999999);
+        $user->password = Hash::make($newPassword);
+        $user->password_reset_requested = false;
+        $user->password_reset_requested_at = null;
+        $user->save();
+
+        return response()->json([
+            'message' => "Password baru untuk {$user->name}: {$newPassword}",
+            'new_password' => $newPassword,
+        ]);
+    }
+
+    public function adminUpdateDriverPhotos(Request $request, int $id)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $user = User::where('role', 'driver')->findOrFail($id);
+        foreach (['ktp_photo', 'stnk_photo', 'sim_photo', 'driver_photo'] as $field) {
+            if ($request->filled($field)) {
+                $user->$field = $request->input($field);
+            }
+        }
+        $user->save();
+
+        return response()->json(['message' => "Foto dokumen {$user->name} berhasil diperbarui!", 'user' => $user]);
+    }
+
+    public function adminUpdateAppFee(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $request->validate([
+            'enabled' => 'required|boolean',
+            'amount' => 'required|integer|min:0|max:50000',
+        ]);
+        AppSetting::setValue('app_fee_enabled', $request->boolean('enabled') ? '1' : '0');
+        AppSetting::setValue('app_fee_amount', (string) (int) $request->amount);
+
+        return response()->json([
+            'message' => $request->boolean('enabled')
+                ? 'Biaya aplikasi diaktifkan: Rp ' . number_format((int) $request->amount, 0, ',', '.')
+                : 'Biaya aplikasi dinonaktifkan.',
+            'app_fee_enabled' => $request->boolean('enabled'),
+            'app_fee_amount' => (int) $request->amount,
         ]);
     }
 }

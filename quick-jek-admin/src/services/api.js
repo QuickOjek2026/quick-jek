@@ -29,6 +29,12 @@ export const AdminApi = {
   overview: (token) => request('/admin/overview', { method: 'GET' }, token),
   verifyUser: (id, action, token) =>
     request(`/admin/users/${id}/verify`, { method: 'POST', body: JSON.stringify({ action }) }, token),
+  toggleUserActive: (id, token) =>
+    request(`/admin/users/${id}/toggle-active`, { method: 'POST' }, token),
+  resetUserPassword: (id, token) =>
+    request(`/admin/users/${id}/reset-password`, { method: 'POST' }, token),
+  updateDriverPhotos: (id, payload, token) =>
+    request(`/admin/users/${id}/photos`, { method: 'POST', body: JSON.stringify(payload) }, token),
   approveTopup: (id, token) =>
     request(`/admin/topups/${id}/approve`, { method: 'POST' }, token),
   rejectTopup: (id, token) =>
@@ -37,6 +43,8 @@ export const AdminApi = {
     request('/admin/topup-qr', { method: 'POST', body: JSON.stringify(payload) }, token),
   updateOrderTimeout: (minutes, token) =>
     request('/admin/order-timeout', { method: 'POST', body: JSON.stringify({ minutes }) }, token),
+  updateAppFee: (enabled, amount, token) =>
+    request('/admin/app-fee', { method: 'POST', body: JSON.stringify({ enabled, amount }) }, token),
   replySupportChat: (userId, message, token) =>
     request(`/admin/support-chat/${userId}/reply`, { method: 'POST', body: JSON.stringify({ message }) }, token),
   storeMapPoint: (payload, token) =>

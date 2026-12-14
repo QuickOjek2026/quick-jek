@@ -29,6 +29,10 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/topups/{id}/reject', [AdminDashboardController::class, 'rejectTopup'])->name('topups.reject');
     Route::post('/topup-qr', [AdminDashboardController::class, 'updateTopupQr'])->name('topup.qr.update');
     Route::post('/settings/order-timeout', [AdminDashboardController::class, 'updateOrderTimeout'])->name('settings.timeout');
+    Route::post('/settings/app-fee', [AdminDashboardController::class, 'updateAppFee'])->name('settings.appfee');
+    Route::post('/users/{id}/toggle', [AdminDashboardController::class, 'toggleUserActive'])->name('users.toggle');
+    Route::post('/users/{id}/reset-password', [AdminDashboardController::class, 'resetUserPassword'])->name('users.resetpwd');
+    Route::post('/users/{id}/photos', [AdminDashboardController::class, 'updateDriverPhotos'])->name('users.photos');
     Route::post('/support-chat/{userId}/reply', [AdminDashboardController::class, 'replySupportChat'])->name('support.reply');
     Route::post('/map-points', [AdminDashboardController::class, 'storeMapPoint'])->name('mappoints.store');
     Route::delete('/map-points/{id}', [AdminDashboardController::class, 'deleteMapPoint'])->name('mappoints.delete');

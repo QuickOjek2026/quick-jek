@@ -28,6 +28,7 @@ export default function HomeScreen({
   balance,
   promos = [],
   tariffs = [],
+  appFeeConfig = { enabled: false, amount: 0 },
   mapPoints = [],
   pickupBarcodeEnabled,
   onTogglePickupBarcode,
@@ -59,6 +60,16 @@ export default function HomeScreen({
   const [topupHistory, setTopupHistory] = useState([]);
   const [topupQrImage, setTopupQrImage] = useState(null);
   const [topupQrLabel, setTopupQrLabel] = useState('QRIS Resmi Quick Jek');
+
+  // Wallet History Modal (Riwayat Saldo Masuk & Keluar)
+  const [walletHistVisible, setWalletHistVisible] = useState(false);
+  const [walletTx, setWalletTx] = useState([]);
+
+  // Post-completion Driver Rating Modal (1-5 Stars)
+  const [rateOrderTarget, setRateOrderTarget] = useState(null);
+  const [rateStars, setRateStars] = useState(5);
+  const [rateReview, setRateReview] = useState('');
+  const [rateBusy, setRateBusy] = useState(false);
 
   // Default pickup = real GPS position; default dropoff = EMPTY until user taps/sets destination
   const [pickupCoord, setPickupCoord] = useState({ latitude: -7.1568, longitude: 112.6555 });
@@ -130,11 +141,14 @@ export default function HomeScreen({
 
           if (nextStatus === 'completed') {
             onOrderUpdated();
-            showToast('Perjalanan selesai! Terima kasih telah menggunakan Quick Jek.', 'success');
+            setRateOrderTarget(res.order);
+            setRateStars(5);
+            setRateReview('');
+            showToast('Perjalanan selesai! Silakan beri penilaian untuk driver.', 'success');
           }
         }
       } catch (_) {}
-    }, 4000);
+    }, 3000);
 
     return () => clearInterval(timer);
   }, [activeOrder?.id, activeOrder?.status, token]);
@@ -150,7 +164,43 @@ export default function HomeScreen({
   const discount = matchedPromo
     ? Math.min(matchedPromo.max_discount, Math.round(rawFare * (matchedPromo.discount_percent / 100)))
     : 0;
-  const finalFare = Math.max(5000, rawFare - discount);
+  const appFee = appFeeConfig?.enabled ? Number(appFeeConfig.amount || 0) : 0;
+  const finalFare = Math.max(5000, rawFare - discount) + appFee;
+
+  const filteredMapPoints = (mapPoints || [])
+    .filter((pt) => {
+      const q = dropoffAddr.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        (pt.name || '').toLowerCase().includes(q) ||
+        (pt.category || '').toLowerCase().includes(q)
+      );
+    })
+    .slice(0, 5);
+
+  const openWalletHistory = async () => {
+    setWalletHistVisible(true);
+    try {
+      const res = await PassengerApi.walletTransactions(token);
+      if (typeof res.wallet_balance === 'number') onUpdateBalance(res.wallet_balance);
+      if (res.transactions) setWalletTx(res.transactions);
+    } catch (_) {}
+  };
+
+  const handleSubmitDriverRating = async () => {
+    if (!rateOrderTarget || rateBusy) return;
+    setRateBusy(true);
+    try {
+      await PassengerApi.rateOrder(rateOrderTarget.id, rateStars, rateReview.trim() || null, token);
+      setRateOrderTarget(null);
+      onOrderUpdated();
+      showToast('Terima kasih atas penilaian Anda untuk Driver!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengirim penilaian.', 'warning');
+    } finally {
+      setRateBusy(false);
+    }
+  };
 
   const openBooking = (service) => {
     setSelectedService(service);
@@ -352,7 +402,7 @@ export default function HomeScreen({
                 </View>
                 <Text style={styles.walletActionText}>Top Up</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.walletAction} onPress={() => onNavigateTab('orders')}>
+              <TouchableOpacity style={styles.walletAction} onPress={openWalletHistory}>
                 <View style={[styles.walletActionIcon, { backgroundColor: COLORS.blue }]}>
                   <Ionicons name="time-outline" size={14} color="#FFF" />
                 </View>
@@ -538,11 +588,34 @@ export default function HomeScreen({
                           style={styles.routeInput}
                           value={dropoffAddr}
                           onChangeText={setDropoffAddr}
-                          placeholder="Ketuk peta untuk pilih tujuan..."
+                          placeholder="Ketik tujuan atau ketuk peta..."
                           placeholderTextColor={COLORS.mutedLight}
                         />
                       </View>
                     </View>
+                    {filteredMapPoints.length > 0 && (
+                      <View style={styles.poiRecWrap}>
+                        <Text style={styles.poiRecTitle}>Rekomendasi Titik Poin Quick Jek:</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                          {filteredMapPoints.map((pt) => (
+                            <TouchableOpacity
+                              key={pt.id}
+                              style={styles.poiChip}
+                              onPress={() => {
+                                setDropoffCoord({
+                                  latitude: Number(pt.latitude ?? pt.lat),
+                                  longitude: Number(pt.longitude ?? pt.lng),
+                                });
+                                setDropoffAddr(pt.name);
+                              }}
+                            >
+                              <Ionicons name="location" size={12} color={COLORS.blue} />
+                              <Text style={styles.poiChipText}>{pt.name}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    )}
                   </View>
 
                   {/* Tambahan / Patokan Lokasi */}
@@ -597,6 +670,11 @@ export default function HomeScreen({
                       <Text style={styles.farePay}>
                         {matchedPromo ? `Promo ${matchedPromo.code} (-Rp ${discount.toLocaleString('id-ID')})` : `Pembayaran: ${paymentMethod}`}
                       </Text>
+                      {appFee > 0 && (
+                        <Text style={styles.fareDist}>
+                          Termasuk Biaya Aplikasi: Rp {appFee.toLocaleString('id-ID')}
+                        </Text>
+                      )}
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       {discount > 0 && <Text style={styles.fareOrig}>Rp {rawFare.toLocaleString('id-ID')}</Text>}
@@ -829,6 +907,78 @@ export default function HomeScreen({
           </View>
         </View>
       </Modal>
+      {/* WALLET TRANSACTION HISTORY MODAL (RIWAYAT SALDO MASUK & KELUAR) */}
+      <Modal visible={walletHistVisible} transparent animationType="slide" statusBarTranslucent>
+        <View style={styles.sheetBackdrop}>
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 24) + 12 }]}>
+            <View style={styles.sheetTopRow}>
+              <View style={styles.sheetBadge}>
+                <Text style={styles.sheetBadgeText}>Riwayat Saldo QuickPay</Text>
+              </View>
+              <TouchableOpacity style={styles.closeBtn} onPress={() => setWalletHistVisible(false)}>
+                <Ionicons name="close" size={18} color={COLORS.muted} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 16 }}>
+              {walletTx.length === 0 ? (
+                <Text style={{ fontSize: 12, color: COLORS.muted, textAlign: 'center', paddingVertical: 24 }}>
+                  Belum ada riwayat saldo masuk atau keluar.
+                </Text>
+              ) : (
+                walletTx.map((tx) => (
+                  <View key={tx.id} style={styles.topupHistRow}>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={styles.topupHistAmt}>{tx.description}</Text>
+                      <Text style={styles.topupHistDate}>{(tx.created_at || '').slice(0, 16).replace('T', ' ')}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: tx.type === 'credit' ? '#16A34A' : COLORS.red }}>
+                        {tx.type === 'credit' ? '+' : '-'}Rp {(tx.amount || 0).toLocaleString('id-ID')}
+                      </Text>
+                      <Text style={styles.topupHistDate}>Saldo: Rp {(tx.balance_after || 0).toLocaleString('id-ID')}</Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* POST-TRIP DRIVER RATING MODAL (1 - 5 STARS) */}
+      <Modal visible={Boolean(rateOrderTarget)} transparent animationType="fade" statusBarTranslucent>
+        <View style={[styles.sheetBackdrop, { justifyContent: 'center', padding: 20 }]}>
+          <View style={{ backgroundColor: '#FFF', borderRadius: 24, padding: 20, gap: 10 }}>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark, textAlign: 'center' }}>
+              Beri Penilaian untuk Driver
+            </Text>
+            <Text style={{ fontSize: 12, color: COLORS.muted, textAlign: 'center' }}>
+              Bagaimana perjalanan Anda bersama {rateOrderTarget?.driver_name || 'Mitra Driver'}?
+            </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginVertical: 4 }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <TouchableOpacity key={n} onPress={() => setRateStars(n)} style={{ padding: 4 }}>
+                  <Ionicons name={n <= rateStars ? 'star' : 'star-outline'} size={34} color={n <= rateStars ? COLORS.yellow : '#CBD5E1'} />
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={styles.tambahanInput}
+              value={rateReview}
+              onChangeText={setRateReview}
+              placeholder="Tulis ulasan singkat (opsional)"
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity style={{ flex: 1, backgroundColor: '#F1F5F9', borderRadius: 12, paddingVertical: 12, alignItems: 'center' }} onPress={() => setRateOrderTarget(null)}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted }}>Nanti</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={{ flex: 2, backgroundColor: COLORS.blue, borderRadius: 12, paddingVertical: 12, alignItems: 'center' }} onPress={handleSubmitDriverRating} disabled={rateBusy}>
+                {rateBusy ? <ActivityIndicator color="#FFF" /> : <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFF' }}>Kirim Bintang ({rateStars} ★)</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -953,4 +1103,8 @@ const styles = StyleSheet.create({
   qrImage: { width: 210, height: 210, borderRadius: 12, backgroundColor: '#F8FAFC' },
   qrHint: { fontSize: 10, color: COLORS.muted, textAlign: 'center' },
   qrEmptyBox: { backgroundColor: '#F8FAFC', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', gap: 6 },
+  poiRecWrap: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: COLORS.border },
+  poiRecTitle: { fontSize: 10, fontWeight: '800', color: COLORS.blue },
+  poiChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.lightBlue, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, borderWidth: 1, borderColor: '#BFDBFE' },
+  poiChipText: { fontSize: 11, fontWeight: '700', color: COLORS.darkBlue },
 });
