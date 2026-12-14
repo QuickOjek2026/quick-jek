@@ -30,6 +30,7 @@ function MainDriverApp() {
   const [wallet, setWallet] = useState(0);
   const [bank, setBank] = useState({ bank: 'BCA', number: '-', holder: '-' });
   const [history, setHistory] = useState([]);
+  const [rawOrders, setRawOrders] = useState([]);
   const [walletTx, setWalletTx] = useState([]);
   const [rateCustomerOrder, setRateCustomerOrder] = useState(null);
   const [rateStars, setRateStars] = useState(5);
@@ -143,6 +144,7 @@ function MainDriverApp() {
     try {
       const res = await DriverApi.listOrders(tkn);
       if (res.orders) {
+        setRawOrders(res.orders);
         setHistory(
           res.orders
             .filter((o) => o.status === 'completed')
@@ -267,6 +269,17 @@ function MainDriverApp() {
     }
   };
 
+  const handleCancelNoShow = async (orderId) => {
+    try {
+      const res = await DriverApi.cancelNoShow(orderId, session.token);
+      setActiveOrder(null);
+      loadHistory(session.token);
+      showToast(res.message || 'Pesanan dibatalkan karena customer tidak ada.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Gagal membatalkan pesanan.', 'warning');
+    }
+  };
+
   const handlePayout = async () => {
     if (wallet <= 0) {
       showToast('Saldo dompet mitra Rp 0.', 'info');
@@ -354,6 +367,7 @@ function MainDriverApp() {
               onRejectOrder={handleRejectOrder}
               onVerifyBarcode={handleVerifyBarcode}
               onAdvanceStatus={handleAdvanceStatus}
+              onCancelNoShow={handleCancelNoShow}
               onRefresh={handleManualRefresh}
               showToast={showToast}
             />
@@ -362,13 +376,21 @@ function MainDriverApp() {
             <DriverEarningsScreen
               wallet={wallet}
               bank={bank}
-              history={history}
-              transactions={walletTx}
-              onRefresh={() => loadHistory(session.token)}
+              token={session.token}
+              onUpdateWallet={setWallet}
               onPayout={handlePayout}
+              showToast={showToast}
             />
           )}
-          {activeTab === 'history' && <DriverHistoryScreen history={history} />}
+          {activeTab === 'history' && (
+            <DriverHistoryScreen
+              orders={rawOrders}
+              user={session.user}
+              token={session.token}
+              onRefresh={() => loadHistory(session.token)}
+              showToast={showToast}
+            />
+          )}
           {activeTab === 'profile' && (
             <DriverProfileScreen
               user={session.user}

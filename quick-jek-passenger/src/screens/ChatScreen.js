@@ -29,6 +29,8 @@ export default function ChatScreen({
   const [activeOrder, setActiveOrder] = useState(null);
   const [messages, setMessages] = useState([]);
   const [chatExpired, setChatExpired] = useState(false);
+  const [chatClosed, setChatClosed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -56,6 +58,7 @@ export default function ChatScreen({
         const res = await PassengerApi.getOrderChat(activeOrder.id, token);
         setMessages(res.messages || []);
         setChatExpired(Boolean(res.expired));
+        setChatClosed(Boolean(res.closed));
       }
     } catch (_) {
     } finally {
@@ -119,7 +122,34 @@ export default function ChatScreen({
               {mode === 'support' ? 'Terhubung langsung ke Admin Operasional' : 'Chat Langsung Penumpang & Driver'}
             </Text>
           </View>
+          {mode === 'order' && !chatClosed && !chatExpired && (
+            <TouchableOpacity style={styles.backBtn} onPress={() => setMenuOpen(!menuOpen)}>
+              <Ionicons name="ellipsis-vertical" size={18} color="#FFF" />
+            </TouchableOpacity>
+          )}
         </View>
+
+        {/* #11: Dropdown menu titik 3 untuk Akhiri Chat */}
+        {menuOpen && mode === 'order' && (
+          <View style={styles.dropdownMenu}>
+            <TouchableOpacity
+              style={styles.dropdownItem}
+              onPress={async () => {
+                setMenuOpen(false);
+                try {
+                  await PassengerApi.endOrderChat(activeOrder.id, token);
+                  setChatClosed(true);
+                  showToast('Sesi chat dengan driver telah diakhiri.', 'info');
+                } catch (err) {
+                  showToast(err.message || 'Gagal mengakhiri chat.', 'warning');
+                }
+              }}
+            >
+              <Ionicons name="close-circle-outline" size={16} color={COLORS.red} />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.red }}>Akhiri Chat</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Messages */}
         <ScrollView
@@ -162,7 +192,7 @@ export default function ChatScreen({
         </ScrollView>
 
         {/* Input Bar safely above bottom nav */}
-        {!chatExpired && (
+        {!chatExpired && !chatClosed ? (
           <View style={[styles.inputBar, { marginBottom: 62 + Math.max(insets.bottom, 6) }]}>
             <TextInput
               style={styles.chatInput}
@@ -178,6 +208,12 @@ export default function ChatScreen({
                 <Ionicons name="send" size={18} color={COLORS.dark} />
               )}
             </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={[styles.inputBar, { marginBottom: 62 + Math.max(insets.bottom, 6), justifyContent: 'center' }]}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.muted }}>
+              {chatClosed ? 'Sesi chat telah diakhiri oleh Anda.' : 'Chat kedaluwarsa (24 jam setelah order selesai).'}
+            </Text>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -275,4 +311,6 @@ const styles = StyleSheet.create({
   inputBar: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: COLORS.border },
   chatInput: { flex: 1, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 12, height: 42, fontSize: 13, color: COLORS.dark },
   sendBtn: { width: 42, height: 42, borderRadius: 14, backgroundColor: COLORS.yellow, alignItems: 'center', justifyContent: 'center' },
+  dropdownMenu: { position: 'absolute', top: 56, right: 14, zIndex: 50, backgroundColor: '#FFF', borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, elevation: 6, padding: 4 },
+  dropdownItem: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
 });

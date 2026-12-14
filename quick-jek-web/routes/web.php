@@ -30,6 +30,8 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/topup-qr', [AdminDashboardController::class, 'updateTopupQr'])->name('topup.qr.update');
     Route::post('/settings/order-timeout', [AdminDashboardController::class, 'updateOrderTimeout'])->name('settings.timeout');
     Route::post('/settings/app-fee', [AdminDashboardController::class, 'updateAppFee'])->name('settings.appfee');
+    Route::post('/settings/operational-rules', [AdminDashboardController::class, 'updateOperationalRules'])->name('settings.rules');
+    Route::post('/tickets/{id}/chat', [AdminDashboardController::class, 'replyTicketChat'])->name('tickets.chat');
     Route::post('/users/{id}/toggle', [AdminDashboardController::class, 'toggleUserActive'])->name('users.toggle');
     Route::post('/users/{id}/reset-password', [AdminDashboardController::class, 'resetUserPassword'])->name('users.resetpwd');
     Route::post('/users/{id}/photos', [AdminDashboardController::class, 'updateDriverPhotos'])->name('users.photos');

@@ -31,6 +31,7 @@ export default function DriverHomeScreen({
   onRejectOrder,
   onVerifyBarcode,
   onAdvanceStatus,
+  onCancelNoShow,
   onRefresh,
   showToast,
 }) {
@@ -234,19 +235,30 @@ export default function DriverHomeScreen({
             )}
 
             {activeOrder.status === 'arrived_pickup' && (
-              activeOrder.pickup_barcode_required && !activeOrder.pickup_barcode_verified ? (
-                <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
-                  <Ionicons name="qr-code-outline" size={18} color={COLORS.dark} />
-                  <Text style={styles.scanBtnText}>Scan / Verifikasi Barcode Penumpang</Text>
-                </TouchableOpacity>
-              ) : (
+              <View style={{ gap: 8 }}>
+                {activeOrder.pickup_barcode_required && !activeOrder.pickup_barcode_verified ? (
+                  <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
+                    <Ionicons name="qr-code-outline" size={18} color={COLORS.dark} />
+                    <Text style={styles.scanBtnText}>Scan / Verifikasi Barcode Penumpang</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.advanceBtn}
+                    onPress={() => onAdvanceStatus(activeOrder.id, 'in_progress')}
+                  >
+                    <Text style={styles.advanceBtnText}>Mulai Pengantaran</Text>
+                  </TouchableOpacity>
+                )}
+                {/* #4: Driver can cancel at pickup point if customer is not there */}
                 <TouchableOpacity
-                  style={styles.advanceBtn}
-                  onPress={() => onAdvanceStatus(activeOrder.id, 'in_progress')}
+                  style={{ backgroundColor: COLORS.redBg, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#FECACA' }}
+                  onPress={() => onCancelNoShow && onCancelNoShow(activeOrder.id)}
                 >
-                  <Text style={styles.advanceBtnText}>Mulai Pengantaran</Text>
+                  <Text style={{ color: COLORS.red, fontSize: 12, fontWeight: '800' }}>
+                    Batalkan Order (Customer Tidak Ada di Titik Jemput)
+                  </Text>
                 </TouchableOpacity>
-              )
+              </View>
             )}
 
             {activeOrder.status === 'in_progress' && (

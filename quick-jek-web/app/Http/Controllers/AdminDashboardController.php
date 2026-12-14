@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Hash;
 
 class AdminDashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $orders = Order::latest()->get();
         $pendingDrivers = User::whereIn('role', ['customer', 'driver'])->where('driver_status', 'pending')->latest()->get();
@@ -26,7 +26,46 @@ class AdminDashboardController extends Controller
         $topups = TopupRequest::latest()->get();
         $mapPoints = MapPoint::latest()->get();
         $managedUsers = User::whereIn('role', ['customer', 'driver'])->latest()->get();
-        $walletTransactions = WalletTransaction::latest()->limit(100)->get();
+
+        // #8: Wallet history filters (default: today)
+        $today = now()->toDateString();
+        $wfType = $request->query('wf_type', 'all');
+        $wfUser = $request->query('wf_user', '');
+        $wfStart = $request->query('wf_start', $today);
+        $wfEnd = $request->query('wf_end', $today);
+
+        $wQuery = WalletTransaction::latest();
+        if (in_array($wfType, ['credit', 'debit'])) {
+            $wQuery->where('type', $wfType);
+        }
+        if ($wfUser !== '' && is_numeric($wfUser)) {
+            $wQuery->where('user_id', (int) $wfUser);
+        }
+        if ($wfStart) {
+            $wQuery->whereDate('created_at', '>=', $wfStart);
+        }
+        if ($wfEnd) {
+            $wQuery->whereDate('created_at', '<=', $wfEnd);
+        }
+        $walletTransactions = $wQuery->limit(200)->get();
+
+        // #9: Financial chart metrics
+        $totalMoneyIn = (int) WalletTransaction::where('type', 'credit')->sum('amount');
+        $totalMoneyOut = (int) WalletTransaction::where('type', 'debit')->sum('amount');
+        $completedOrders = $orders->where('status', 'completed');
+        $totalOrderRevenue = (int) $completedOrders->sum('fare');
+        $serviceRates = $services->keyBy('service_key');
+        $totalCommission = 0;
+        foreach ($completedOrders as $co) {
+            $pct = $serviceRates->get($co->service_type)?->commission_percent ?? 15;
+            $totalCommission += (int) round(($co->fare ?? 0) * ($pct / 100));
+        }
+
+        // #5: Ticket 3-way dispute messages grouped by ticket_id (stored in order_id for room_type='ticket')
+        $ticketChats = ChatMessage::where('room_type', 'ticket')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->groupBy('order_id');
 
         // Group support chat messages by user_id
         $supportMessages = ChatMessage::where('room_type', 'support')
@@ -55,6 +94,8 @@ class AdminDashboardController extends Controller
         $topupQrImage = AppSetting::getValue('topup_qris_image');
         $topupQrLabel = AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek');
         $orderOfferTimeoutMinutes = (int) AppSetting::getValue('order_offer_timeout_minutes', '5');
+        $driverNoChatCancelMinutes = (int) AppSetting::getValue('driver_no_chat_cancel_minutes', '5');
+        $maxDriverPhotoKb = (int) AppSetting::getValue('max_driver_photo_kb', '1024');
         $appFeeEnabled = AppSetting::getValue('app_fee_enabled', '0') === '1';
         $appFeeAmount = (int) AppSetting::getValue('app_fee_amount', '2000');
 
@@ -64,6 +105,15 @@ class AdminDashboardController extends Controller
             'onlineDrivers' => $onlineDrivers,
             'managedUsers' => $managedUsers,
             'walletTransactions' => $walletTransactions,
+            'wfType' => $wfType,
+            'wfUser' => $wfUser,
+            'wfStart' => $wfStart,
+            'wfEnd' => $wfEnd,
+            'totalMoneyIn' => $totalMoneyIn,
+            'totalMoneyOut' => $totalMoneyOut,
+            'totalCommission' => $totalCommission,
+            'totalOrderRevenue' => $totalOrderRevenue,
+            'ticketChats' => $ticketChats,
             'services' => $services,
             'tickets' => $tickets,
             'topups' => $topups,
@@ -76,6 +126,8 @@ class AdminDashboardController extends Controller
             'topupQrImage' => $topupQrImage,
             'topupQrLabel' => $topupQrLabel,
             'orderOfferTimeoutMinutes' => $orderOfferTimeoutMinutes,
+            'driverNoChatCancelMinutes' => $driverNoChatCancelMinutes,
+            'maxDriverPhotoKb' => $maxDriverPhotoKb,
             'appFeeEnabled' => $appFeeEnabled,
             'appFeeAmount' => $appFeeAmount,
         ]);
@@ -303,7 +355,7 @@ class AdminDashboardController extends Controller
     public function updateDriverPhotos(Request $request, int $id)
     {
         $user = User::where('role', 'driver')->findOrFail($id);
-        foreach (['ktp_photo', 'stnk_photo'] as $field) {
+        foreach (['driver_photo', 'ktp_photo', 'stnk_photo', 'sim_photo'] as $field) {
             if ($request->hasFile($field)) {
                 $file = $request->file($field);
                 $mime = $file->getMimeType() ?: 'image/jpeg';
@@ -313,7 +365,38 @@ class AdminDashboardController extends Controller
         }
         $user->save();
 
-        return back()->with('success', "Foto KTP/STNK untuk driver {$user->name} berhasil diperbarui!")
+        return back()->with('success', "Foto dokumen driver {$user->name} berhasil diperbarui!")
             ->with('active_tab', 'users');
+    }
+
+    public function updateOperationalRules(Request $request)
+    {
+        if ($request->has('driver_no_chat_cancel_minutes')) {
+            $mins = max(0, min(60, (int) $request->input('driver_no_chat_cancel_minutes')));
+            AppSetting::setValue('driver_no_chat_cancel_minutes', (string) $mins);
+        }
+        if ($request->has('max_driver_photo_kb')) {
+            $kb = max(100, min(10240, (int) $request->input('max_driver_photo_kb')));
+            AppSetting::setValue('max_driver_photo_kb', (string) $kb);
+        }
+        return back()->with('success', 'Aturan operasional global berhasil disimpan!')->with('active_tab', 'tariffs');
+    }
+
+    public function replyTicketChat(Request $request, int $id)
+    {
+        $request->validate(['message' => 'required|string|max:1000']);
+        $ticket = SupportTicket::findOrFail($id);
+
+        ChatMessage::create([
+            'room_type' => 'ticket',
+            'order_id' => $ticket->id,
+            'user_id' => $ticket->customer_id,
+            'sender_id' => auth()->id(),
+            'sender_name' => auth()->user()->name . ' (Admin)',
+            'sender_role' => 'admin',
+            'message' => trim($request->message),
+        ]);
+
+        return back()->with('success', "Pesan terkirim ke Room Keluhan #{$ticket->ticket_code}!")->with('active_tab', 'tickets');
     }
 }

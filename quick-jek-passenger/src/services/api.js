@@ -46,12 +46,24 @@ export const PassengerApi = {
     request('/wallet/topup-requests', { method: 'GET' }, token),
   createTopupRequest: (payload, token) =>
     request('/wallet/topup-request', { method: 'POST', body: JSON.stringify(payload) }, token),
-  walletTransactions: (token) =>
-    request('/wallet/transactions', { method: 'GET' }, token),
+  walletTransactions: (token, params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/wallet/transactions${qs ? `?${qs}` : ''}`, { method: 'GET' }, token);
+  },
   rateOrder: (orderId, rating, review, token) =>
     request(`/orders/${orderId}/rate`, { method: 'POST', body: JSON.stringify({ rating, review }) }, token),
+  tipOrder: (orderId, amount, token) =>
+    request(`/orders/${orderId}/tip`, { method: 'POST', body: JSON.stringify({ amount }) }, token),
   complainOrder: (orderId, subject, token) =>
     request(`/orders/${orderId}/complain`, { method: 'POST', body: JSON.stringify({ subject }) }, token),
+  endOrderChat: (orderId, token) =>
+    request(`/chat/order/${orderId}/end`, { method: 'POST' }, token),
+  getTicketChat: (ticketId, token) =>
+    request(`/chat/ticket/${ticketId}`, { method: 'GET' }, token),
+  sendTicketChat: (ticketId, message, token) =>
+    request(`/chat/ticket/${ticketId}`, { method: 'POST', body: JSON.stringify({ message }) }, token),
+  confirmTicketResolved: (ticketId, token) =>
+    request(`/tickets/${ticketId}/confirm-resolved`, { method: 'POST' }, token),
   getOrderChat: (orderId, token) =>
     request(`/chat/order/${orderId}`, { method: 'GET' }, token),
   sendOrderChat: (orderId, message, token) =>

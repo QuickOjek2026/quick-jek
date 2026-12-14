@@ -476,8 +476,8 @@ export default function HomeScreen({
         )}
       </ScrollView>
 
-      {/* INTERACTIVE BOOKING & LIVE TRACKING MODAL (Safe above Android Nav Bar!) */}
-      <Modal visible={sheetVisible} transparent animationType="slide" statusBarTranslucent>
+      {/* INTERACTIVE BOOKING & LIVE TRACKING MODAL (Safe above Android Nav Bar & Back Button!) */}
+      <Modal visible={sheetVisible} transparent animationType="slide" statusBarTranslucent onRequestClose={() => setSheetVisible(false)}>
         <View style={styles.sheetBackdrop}>
           <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 28) + 18 }]}>
             <View style={styles.sheetTopRow}>

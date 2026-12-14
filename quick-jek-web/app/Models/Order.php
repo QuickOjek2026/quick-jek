@@ -39,6 +39,11 @@ class Order extends Model
         'customer_rating',
         'customer_review',
         'app_fee',
+        'tip_amount',
+        'accepted_at',
+        'driver_first_chat_at',
+        'cancel_reason',
+        'chat_closed_by_customer',
         'completed_at',
     ];
 
@@ -59,6 +64,10 @@ class Order extends Model
             'driver_rating' => 'integer',
             'customer_rating' => 'integer',
             'app_fee' => 'integer',
+            'tip_amount' => 'integer',
+            'accepted_at' => 'datetime',
+            'driver_first_chat_at' => 'datetime',
+            'chat_closed_by_customer' => 'boolean',
             'completed_at' => 'datetime',
         ];
     }

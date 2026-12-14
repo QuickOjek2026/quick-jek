@@ -54,14 +54,19 @@ class SuperAdminDashboardController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:120',
-            'email' => 'required|email|unique:users,email',
+            'email' => 'required|email',
             'password' => 'required|string|min:6',
             'region' => 'required|string|max:120',
         ]);
 
+        $email = strtolower(trim($request->email));
+        if (User::where('role', 'admin')->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            return back()->with('warning', 'Email ini sudah digunakan oleh akun Admin lain.');
+        }
+
         User::create([
             'name' => $request->name,
-            'email' => $request->email,
+            'email' => $email,
             'password' => Hash::make($request->password),
             'role' => 'admin',
             'region' => $request->region,

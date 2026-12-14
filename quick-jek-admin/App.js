@@ -69,6 +69,9 @@ function MainAdminApp() {
   const [appFeeEnabled, setAppFeeEnabled] = useState(false);
   const [appFeeAmount, setAppFeeAmount] = useState('2000');
   const [appFeeSaving, setAppFeeSaving] = useState(false);
+  const [noChatMins, setNoChatMins] = useState('5');
+  const [maxPhotoKb, setMaxPhotoKb] = useState('1024');
+  const [rulesSaving, setRulesSaving] = useState(false);
 
   // Notification watermark refs
   const lastSeenRef = useRef({
@@ -118,6 +121,8 @@ function MainAdminApp() {
       if (res.order_offer_timeout_minutes) setTimeoutMinutes(String(res.order_offer_timeout_minutes));
       if (typeof res.app_fee_enabled === 'boolean') setAppFeeEnabled(res.app_fee_enabled);
       if (typeof res.app_fee_amount === 'number') setAppFeeAmount(String(res.app_fee_amount));
+      if (typeof res.driver_no_chat_cancel_minutes === 'number') setNoChatMins(String(res.driver_no_chat_cancel_minutes));
+      if (typeof res.max_driver_photo_kb === 'number') setMaxPhotoKb(String(res.max_driver_photo_kb));
 
       const c = res.counters || {};
       const seen = lastSeenRef.current;
@@ -316,6 +321,25 @@ function MainAdminApp() {
     }
   };
 
+  const handleSaveRules = async () => {
+    setRulesSaving(true);
+    try {
+      const res = await AdminApi.updateOperationalRules(
+        {
+          driver_no_chat_cancel_minutes: parseInt(String(noChatMins).replace(/\D/g, ''), 10) || 0,
+          max_driver_photo_kb: parseInt(String(maxPhotoKb).replace(/\D/g, ''), 10) || 1024,
+        },
+        session.token
+      );
+      showToast(res.message || 'Aturan operasional disimpan!', 'success');
+      fetchOverview();
+    } catch (err) {
+      showToast(err.message || 'Gagal menyimpan aturan.', 'warning');
+    } finally {
+      setRulesSaving(false);
+    }
+  };
+
   const handleToggleUser = async (id) => {
     try {
       const res = await AdminApi.toggleUserActive(id, session.token);
@@ -510,6 +534,9 @@ function MainAdminApp() {
                   </View>
                 </View>
                 <Text style={styles.cardSub}>{u.role.toUpperCase()} • {u.email} • {u.phone}</Text>
+                {u.role === 'driver' && (
+                  <Text style={styles.cardSub}>NIK: {u.nik || '-'} • Plat: {u.plate_number || '-'}</Text>
+                )}
                 <Text style={[styles.cardSub, { color: COLORS.blue, fontWeight: '800' }]}>
                   Saldo: Rp {(u.wallet_balance || 0).toLocaleString('id-ID')}
                 </Text>
@@ -525,13 +552,40 @@ function MainAdminApp() {
                   </TouchableOpacity>
                 </View>
                 {u.role === 'driver' && (
-                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
-                    <TouchableOpacity style={[styles.delBtn, { flex: 1, alignItems: 'center', backgroundColor: COLORS.lightBlue }]} onPress={() => handleReplaceDriverDoc(u.id, 'ktp_photo', 'KTP')}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.blue }}>Ubah Foto KTP</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.delBtn, { flex: 1, alignItems: 'center', backgroundColor: COLORS.lightBlue }]} onPress={() => handleReplaceDriverDoc(u.id, 'stnk_photo', 'STNK')}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.blue }}>Ubah Foto STNK</Text>
-                    </TouchableOpacity>
+                  <View style={{ gap: 6, marginTop: 8 }}>
+                    {(u.driver_photo || u.ktp_photo || u.stnk_photo || u.sim_photo) && (
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        {[
+                          { key: 'driver_photo', label: 'Driver' },
+                          { key: 'ktp_photo', label: 'KTP' },
+                          { key: 'stnk_photo', label: 'STNK' },
+                          { key: 'sim_photo', label: 'SIM' },
+                        ].map((d) =>
+                          u[d.key] ? (
+                            <TouchableOpacity key={d.key} onPress={() => setProofModalImg(u[d.key])} style={{ flex: 1, alignItems: 'center' }}>
+                              <Image source={{ uri: u[d.key] }} style={{ width: '100%', height: 44, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }} />
+                              <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.blue }}>{d.label}</Text>
+                            </TouchableOpacity>
+                          ) : null
+                        )}
+                      </View>
+                    )}
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {[
+                        { field: 'driver_photo', label: 'Driver' },
+                        { field: 'ktp_photo', label: 'KTP' },
+                        { field: 'stnk_photo', label: 'STNK' },
+                        { field: 'sim_photo', label: 'SIM' },
+                      ].map((btn) => (
+                        <TouchableOpacity
+                          key={btn.field}
+                          style={[styles.delBtn, { width: '48%', alignItems: 'center', backgroundColor: COLORS.lightBlue }]}
+                          onPress={() => handleReplaceDriverDoc(u.id, btn.field, btn.label)}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.blue }}>Ubah Foto {btn.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
                   </View>
                 )}
               </View>
@@ -705,6 +759,18 @@ function MainAdminApp() {
                   {appFeeSaving ? <ActivityIndicator color="#FFF" /> : <Text style={styles.approveBtnText}>Simpan Biaya</Text>}
                 </TouchableOpacity>
               </View>
+            </View>
+
+            {/* #3 & #14: Auto-Cancel Tanpa Chat Awal Driver & Maksimal Foto Driver */}
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Aturan Global (Auto-Cancel Chat & Maks. Foto Driver)</Text>
+              <Text style={styles.label}>Auto-Cancel Tanpa Chat Awal Driver (Menit, 0=Off)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" value={noChatMins} onChangeText={setNoChatMins} />
+              <Text style={styles.label}>Maksimal Ukuran Foto Pendaftaran Driver (KB, 1024=1MB)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" value={maxPhotoKb} onChangeText={setMaxPhotoKb} />
+              <TouchableOpacity style={[styles.primaryBtn, { marginTop: 8 }]} onPress={handleSaveRules} disabled={rulesSaving}>
+                {rulesSaving ? <ActivityIndicator color={COLORS.dark} /> : <Text style={styles.primaryBtnText}>Simpan Aturan Global</Text>}
+              </TouchableOpacity>
             </View>
 
             <View style={styles.card}>

@@ -12,6 +12,7 @@ import { initQuickJekNotifications } from './src/utils/notify';
 import AuthScreen from './src/screens/AuthScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import OrdersScreen from './src/screens/OrdersScreen';
+import WalletScreen from './src/screens/WalletScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import AccountScreen from './src/screens/AccountScreen';
 import ErrorBoundary from './src/components/ErrorBoundary';
@@ -188,8 +189,18 @@ function MainApp() {
           {activeTab === 'orders' && (
             <OrdersScreen
               orders={rawOrders}
+              user={session.user}
               token={session.token}
+              onUpdateBalance={setBalance}
               onRefresh={() => refreshData()}
+              showToast={showToast}
+            />
+          )}
+          {activeTab === 'wallet' && (
+            <WalletScreen
+              balance={balance}
+              token={session.token}
+              onUpdateBalance={setBalance}
               showToast={showToast}
             />
           )}
@@ -219,6 +230,7 @@ function MainApp() {
             {[
               { key: 'home', label: 'Beranda', icon: 'home' },
               { key: 'orders', label: 'Pesanan', icon: 'receipt' },
+              { key: 'wallet', label: 'Saldo', icon: 'wallet' },
               { key: 'chat', label: 'Chat', icon: 'chatbubbles' },
               { key: 'account', label: 'Akun', icon: 'person' },
             ].map((tab) => {

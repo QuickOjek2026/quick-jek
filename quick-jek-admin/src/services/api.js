@@ -45,6 +45,10 @@ export const AdminApi = {
     request('/admin/order-timeout', { method: 'POST', body: JSON.stringify({ minutes }) }, token),
   updateAppFee: (enabled, amount, token) =>
     request('/admin/app-fee', { method: 'POST', body: JSON.stringify({ enabled, amount }) }, token),
+  updateOperationalRules: (payload, token) =>
+    request('/admin/operational-rules', { method: 'POST', body: JSON.stringify(payload) }, token),
+  sendTicketChat: (ticketId, message, token) =>
+    request(`/admin/tickets/${ticketId}/chat`, { method: 'POST', body: JSON.stringify({ message }) }, token),
   replySupportChat: (userId, message, token) =>
     request(`/admin/support-chat/${userId}/reply`, { method: 'POST', body: JSON.stringify({ message }) }, token),
   storeMapPoint: (payload, token) =>

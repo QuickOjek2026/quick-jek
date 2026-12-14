@@ -16,6 +16,7 @@ class User extends Authenticatable
         'password',
         'role',
         'phone',
+        'nik',
         'wallet_balance',
         'points',
         'biometric_enabled',

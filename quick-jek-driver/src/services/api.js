@@ -35,10 +35,20 @@ export const DriverApi = {
     }),
   forgotPassword: (identifier) =>
     request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
-  walletTransactions: (token) =>
-    request('/wallet/transactions', { method: 'GET' }, token),
+  tariffsConfig: () =>
+    request('/services/tariffs', { method: 'GET' }),
+  walletTransactions: (token, params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/wallet/transactions${qs ? `?${qs}` : ''}`, { method: 'GET' }, token);
+  },
   rateOrder: (orderId, rating, review, token) =>
     request(`/orders/${orderId}/rate`, { method: 'POST', body: JSON.stringify({ rating, review }) }, token),
+  cancelNoShow: (orderId, token) =>
+    request(`/driver/orders/${orderId}/cancel-noshow`, { method: 'POST' }, token),
+  getTicketChat: (ticketId, token) =>
+    request(`/chat/ticket/${ticketId}`, { method: 'GET' }, token),
+  sendTicketChat: (ticketId, message, token) =>
+    request(`/chat/ticket/${ticketId}`, { method: 'POST', body: JSON.stringify({ message }) }, token),
   logout: (token) =>
     request('/auth/logout', { method: 'POST' }, token),
   updateLocation: (lat, lng, token) =>

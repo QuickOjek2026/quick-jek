@@ -97,8 +97,42 @@
                 </div>
             </div>
 
-            <!-- ADMIN SECTION 1: LIVE LEAFLET MAP, MONITORING ORDERS & DRIVER VERIFICATION -->
+            <!-- ADMIN SECTION 1: LIVE LEAFLET MAP, FINANCIAL CHART, MONITORING ORDERS & DRIVER VERIFICATION -->
             <div id="adm-sec-overview" class="adm-section space-y-6">
+
+                <!-- #9: GRAFIK KEUANGAN -->
+                <div class="bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h3 class="text-base font-extrabold text-[#0F172A] flex items-center gap-2">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4 text-[#0057D9]"></i>
+                                Grafik Keuangan Quick Jek
+                            </h3>
+                            <p class="text-xs text-slate-500">Ringkasan Uang Masuk, Uang Keluar, Komisi Didapatkan, dan Total Hasil Orderan</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-xs">
+                        <div class="p-3 rounded-2xl bg-green-50 border border-green-100">
+                            <span class="font-bold text-green-700">Uang Masuk</span>
+                            <p class="text-base font-extrabold text-green-800 mt-0.5">Rp {{ number_format($totalMoneyIn, 0, ',', '.') }}</p>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-red-50 border border-red-100">
+                            <span class="font-bold text-red-700">Uang Keluar</span>
+                            <p class="text-base font-extrabold text-red-800 mt-0.5">Rp {{ number_format($totalMoneyOut, 0, ',', '.') }}</p>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-amber-50 border border-amber-100">
+                            <span class="font-bold text-amber-700">Komisi Didapatkan</span>
+                            <p class="text-base font-extrabold text-amber-800 mt-0.5">Rp {{ number_format($totalCommission, 0, ',', '.') }}</p>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-[#EBF3FF] border border-blue-100">
+                            <span class="font-bold text-[#0057D9]">Total Hasil Orderan</span>
+                            <p class="text-base font-extrabold text-[#081B3A] mt-0.5">Rp {{ number_format($totalOrderRevenue, 0, ',', '.') }}</p>
+                        </div>
+                    </div>
+                    <div class="w-full h-56">
+                        <canvas id="admin-finance-chart"></canvas>
+                    </div>
+                </div>
 
                 <div class="bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -297,27 +331,75 @@
                         </button>
                     </form>
                 </div>
+
+                <!-- #3 & #14: Auto-Cancel Tanpa Chat Awal Driver & Maksimal Ukuran Foto Driver -->
+                <div class="mt-6 pt-6 border-t border-slate-100">
+                    <h4 class="text-sm font-extrabold text-[#0F172A] mb-1">Aturan Operasional Global (Auto-Cancel Chat & Ukuran Foto Driver)</h4>
+                    <p class="text-xs text-slate-500 mb-3">Atur batas waktu auto-cancel jika driver belum mengirim chat awal setelah terima order (0 = nonaktif), serta batas maksimal ukuran foto pendaftaran driver.</p>
+                    <form method="POST" action="{{ route('admin.settings.rules') }}" class="flex flex-wrap items-end gap-4">
+                        @csrf
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Auto-Cancel Tanpa Chat Awal (Menit)</label>
+                            <input type="number" name="driver_no_chat_cancel_minutes" min="0" max="60" value="{{ $driverNoChatCancelMinutes }}" required class="w-32 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-extrabold">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Maksimal Foto Driver (KB, 1024 = 1MB)</label>
+                            <input type="number" name="max_driver_photo_kb" min="100" max="10240" value="{{ $maxDriverPhotoKb }}" required class="w-40 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-extrabold">
+                        </div>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#081B3A] text-[#FFC700] text-xs font-extrabold transition">
+                            Simpan Aturan Global
+                        </button>
+                    </form>
+                </div>
             </div>
 
-            <!-- ADMIN SECTION 3: TICKETS -->
+            <!-- ADMIN SECTION 3: TICKETS & 3-WAY DISPUTE CHAT ROOM (PENUMPANG + DRIVER + ADMIN) -->
             <div id="adm-sec-tickets" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
-                <h3 class="text-base font-extrabold text-[#0F172A] mb-3">Tiket Bantuan & Komplain Pelanggan</h3>
-                <div class="space-y-2.5 text-xs">
+                <h3 class="text-base font-extrabold text-[#0F172A] mb-3">Tiket Bantuan, Detail Keluhan & Room Chat 3-Arah</h3>
+                <div class="space-y-4 text-xs">
                     @forelse($tickets as $tkt)
-                        <div class="p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <span class="font-extrabold {{ $tkt->status === 'resolved' ? 'text-[#0057D9]' : 'text-red-600' }}">#{{ $tkt->ticket_code }} • {{ $tkt->service_label }}</span>
-                                <p class="font-bold text-[#0F172A] mt-0.5">{{ $tkt->subject }}</p>
-                                <p class="text-slate-500">Pelapor: {{ $tkt->reporter_name }}</p>
+                        @php $tMsgs = $ticketChats->get($tkt->id) ?? collect(); @endphp
+                        <div class="p-4 rounded-2xl border border-slate-200 space-y-3">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <span class="font-extrabold {{ $tkt->status === 'resolved' ? 'text-[#0057D9]' : 'text-red-600' }}">#{{ $tkt->ticket_code }} • {{ $tkt->service_label }}</span>
+                                    <p class="font-bold text-[#0F172A] mt-0.5 text-sm">{{ $tkt->subject }}</p>
+                                    <p class="text-slate-500 mt-0.5">
+                                        Pelapor: <b>{{ $tkt->reporter_name }}</b> • ID Penumpang: <b>#{{ $tkt->customer_id ?? '-' }}</b> • ID Driver: <b>#{{ $tkt->driver_id ?? '-' }}</b>
+                                    </p>
+                                    @if($tkt->customer_confirmed_resolved)
+                                        <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-extrabold text-[10px]">✓ Dikonfirmasi Selesai oleh Penumpang</span>
+                                    @endif
+                                </div>
+                                @if($tkt->status === 'open')
+                                    <form method="POST" action="{{ route('admin.tickets.resolve', $tkt->id) }}">
+                                        @csrf
+                                        <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#0057D9] text-white font-extrabold">Tandai Selesai</button>
+                                    </form>
+                                @else
+                                    <span class="px-3 py-1.5 rounded-xl bg-[#EBF3FF] text-[#0057D9] font-extrabold">Selesai</span>
+                                @endif
                             </div>
-                            @if($tkt->status === 'open')
-                                <form method="POST" action="{{ route('admin.tickets.resolve', $tkt->id) }}">
+
+                            <!-- 3-Way Dispute Chat Room -->
+                            <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80 space-y-2">
+                                <p class="text-[10px] font-extrabold text-[#0057D9] uppercase">Room Chat Penyelesaian (Penumpang • Driver • Admin)</p>
+                                <div class="max-h-44 overflow-y-auto space-y-1.5">
+                                    @forelse($tMsgs as $tm)
+                                        <div class="p-2 rounded-xl {{ $tm->sender_role === 'admin' ? 'bg-[#0057D9] text-white ml-8' : 'bg-white border border-slate-200 mr-8' }}">
+                                            <p class="text-[10px] font-extrabold {{ $tm->sender_role === 'admin' ? 'text-blue-200' : 'text-[#0057D9]' }}">{{ $tm->sender_name }}</p>
+                                            <p class="text-xs">{{ $tm->message }}</p>
+                                        </div>
+                                    @empty
+                                        <p class="text-[11px] text-slate-400 italic">Belum ada percakapan di tiket ini. Kirim pesan ke penumpang & driver di bawah.</p>
+                                    @endforelse
+                                </div>
+                                <form method="POST" action="{{ route('admin.tickets.chat', $tkt->id) }}" class="flex gap-2 pt-1">
                                     @csrf
-                                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#0057D9] text-white font-extrabold">Selesaikan</button>
+                                    <input type="text" name="message" required placeholder="Kirim pesan ke Penumpang & Driver..." class="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs">
+                                    <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-[#081B3A] text-[#FFC700] font-extrabold text-xs">Kirim</button>
                                 </form>
-                            @else
-                                <span class="px-3 py-1.5 rounded-xl bg-[#EBF3FF] text-[#0057D9] font-extrabold">Selesai</span>
-                            @endif
+                            </div>
                         </div>
                     @empty
                         <p class="py-6 text-center text-slate-400">Belum ada tiket komplain.</p>
@@ -547,7 +629,7 @@
                                     <p class="text-xs text-slate-600">{{ $u->email }} • {{ $u->phone }}</p>
                                     <p class="text-xs font-bold text-[#0057D9] mt-0.5">Saldo: Rp {{ number_format($u->wallet_balance ?? 0, 0, ',', '.') }}</p>
                                     @if($u->role === 'driver')
-                                        <p class="text-[11px] text-slate-500">{{ $u->vehicle_type }} • Plat: {{ $u->plate_number ?: '-' }}</p>
+                                        <p class="text-[11px] text-slate-500">{{ $u->vehicle_type }} • Plat: {{ $u->plate_number ?: '-' }} • NIK: {{ $u->nik ?: '-' }}</p>
                                     @endif
                                 </div>
                             </div>
@@ -569,8 +651,8 @@
 
                             @if($u->role === 'driver')
                                 <div class="pt-2 border-t border-slate-200/70 space-y-2">
-                                    <div class="flex gap-2">
-                                        @foreach(['ktp_photo' => 'KTP', 'stnk_photo' => 'STNK'] as $fld => $lbl)
+                                    <div class="flex flex-wrap gap-2">
+                                        @foreach(['driver_photo' => 'Driver', 'ktp_photo' => 'KTP', 'stnk_photo' => 'STNK', 'sim_photo' => 'SIM'] as $fld => $lbl)
                                             @if($u->$fld)
                                                 <button type="button" onclick="openProofModal(this.dataset.src)" data-src="{{ $u->$fld }}" class="text-center">
                                                     <img src="{{ $u->$fld }}" alt="{{ $lbl }}" class="w-16 h-12 object-cover rounded-lg border border-slate-200">
@@ -579,8 +661,12 @@
                                             @endif
                                         @endforeach
                                     </div>
-                                    <form method="POST" action="{{ route('admin.users.photos', $u->id) }}" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-end">
+                                    <form method="POST" action="{{ route('admin.users.photos', $u->id) }}" enctype="multipart/form-data" class="grid grid-cols-2 gap-1.5 items-end">
                                         @csrf
+                                        <div>
+                                            <label class="block text-[10px] font-bold text-slate-500">Ubah Foto Driver</label>
+                                            <input type="file" name="driver_photo" accept="image/*" class="w-full text-[10px]">
+                                        </div>
                                         <div>
                                             <label class="block text-[10px] font-bold text-slate-500">Ubah Foto KTP</label>
                                             <input type="file" name="ktp_photo" accept="image/*" class="w-full text-[10px]">
@@ -589,7 +675,11 @@
                                             <label class="block text-[10px] font-bold text-slate-500">Ubah Foto STNK</label>
                                             <input type="file" name="stnk_photo" accept="image/*" class="w-full text-[10px]">
                                         </div>
-                                        <button type="submit" class="py-1.5 px-2.5 rounded-lg bg-[#0057D9] text-white text-[10px] font-extrabold">Simpan Foto</button>
+                                        <div>
+                                            <label class="block text-[10px] font-bold text-slate-500">Ubah Foto SIM</label>
+                                            <input type="file" name="sim_photo" accept="image/*" class="w-full text-[10px]">
+                                        </div>
+                                        <button type="submit" class="col-span-2 py-1.5 px-2.5 rounded-lg bg-[#0057D9] text-white text-[10px] font-extrabold">Simpan Perubahan Foto Driver</button>
                                     </form>
                                 </div>
                             @endif
@@ -600,12 +690,42 @@
                 </div>
             </div>
 
-            <!-- ADMIN SECTION 8: RIWAYAT SALDO MASUK & KELUAR -->
-            <div id="adm-sec-walletlogs" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
-                <div class="mb-4">
+            <!-- ADMIN SECTION 8: RIWAYAT SALDO MASUK & KELUAR DENGAN FILTER (DEFAULT HARI INI) -->
+            <div id="adm-sec-walletlogs" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100 space-y-4">
+                <div>
                     <h3 class="text-base font-extrabold text-[#0F172A]">Riwayat Saldo Masuk & Keluar (Penumpang & Driver)</h3>
-                    <p class="text-xs text-slate-500">Log mutasi Top Up, pembayaran order, komisi Cash, refund, dan penarikan dana mitra</p>
+                    <p class="text-xs text-slate-500">Filter berdasarkan jenis mutasi, pengguna, dan rentang tanggal (default: hari ini {{ $wfStart }})</p>
                 </div>
+
+                <form method="GET" action="{{ route('admin.dashboard') }}" class="p-3.5 rounded-2xl bg-[#EBF3FF]/60 border border-blue-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+                    <input type="hidden" name="tab" value="walletlogs">
+                    <div>
+                        <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Jenis Mutasi</label>
+                        <select name="wf_type" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                            <option value="all" {{ $wfType === 'all' ? 'selected' : '' }}>Semua</option>
+                            <option value="credit" {{ $wfType === 'credit' ? 'selected' : '' }}>Saldo Masuk (+)</option>
+                            <option value="debit" {{ $wfType === 'debit' ? 'selected' : '' }}>Saldo Keluar (-)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Pengguna</label>
+                        <select name="wf_user" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                            <option value="">Semua Pengguna</option>
+                            @foreach($managedUsers as $mu)
+                                <option value="{{ $mu->id }}" {{ (string)$wfUser === (string)$mu->id ? 'selected' : '' }}>{{ $mu->name }} ({{ $mu->role }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Dari Tanggal</label>
+                        <input type="date" name="wf_start" value="{{ $wfStart }}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Sampai Tanggal</label>
+                        <input type="date" name="wf_end" value="{{ $wfEnd }}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    </div>
+                    <button type="submit" class="py-2 px-4 rounded-xl bg-[#0057D9] text-white text-xs font-extrabold">Terapkan Filter</button>
+                </form>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse">
                         <thead>
@@ -655,6 +775,7 @@
 @endsection
 
 @push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
     function switchAdminSection(sec) {
         document.querySelectorAll('.adm-section').forEach(el => el.classList.add('hidden'));
@@ -681,9 +802,38 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        const activeTab = @json(session('active_tab'));
+        const urlTab = new URLSearchParams(window.location.search).get('tab');
+        const activeTab = urlTab || @json(session('active_tab'));
         if (activeTab && document.getElementById(`adm-sec-${activeTab}`)) {
             switchAdminSection(activeTab);
+        }
+
+        // #9: Render Financial Bar Chart
+        const chartEl = document.getElementById('admin-finance-chart');
+        if (chartEl && typeof Chart !== 'undefined') {
+            new Chart(chartEl, {
+                type: 'bar',
+                data: {
+                    labels: ['Uang Masuk', 'Uang Keluar', 'Komisi Didapatkan', 'Total Hasil Orderan'],
+                    datasets: [{
+                        label: 'Rupiah (Rp)',
+                        data: [
+                            {{ (int) $totalMoneyIn }},
+                            {{ (int) $totalMoneyOut }},
+                            {{ (int) $totalCommission }},
+                            {{ (int) $totalOrderRevenue }}
+                        ],
+                        backgroundColor: ['#16A34A', '#DC2626', '#FFC700', '#0057D9'],
+                        borderRadius: 12,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
         }
 
         const map = L.map('admin-live-map').setView([-7.1568, 112.6555], 11);

@@ -37,15 +37,22 @@ Route::prefix('v1')->group(function () {
     Route::post('/admin/topup-qr', [QuickJekApiController::class, 'adminUpdateTopupQr']);
     Route::post('/admin/order-timeout', [QuickJekApiController::class, 'adminUpdateOrderTimeout']);
     Route::post('/admin/app-fee', [QuickJekApiController::class, 'adminUpdateAppFee']);
+    Route::post('/admin/operational-rules', [QuickJekApiController::class, 'adminUpdateOperationalRules']);
     Route::post('/admin/support-chat/{userId}/reply', [QuickJekApiController::class, 'adminReplySupportChat']);
+    Route::post('/admin/tickets/{ticketId}/chat', [QuickJekApiController::class, 'sendTicketChat']);
     Route::post('/admin/map-points', [QuickJekApiController::class, 'adminStoreMapPoint']);
     Route::delete('/admin/map-points/{id}', [QuickJekApiController::class, 'adminDeleteMapPoint']);
 
-    // Live Chat (Order Penumpang <-> Driver & Pusat Bantuan <-> Admin)
+    // Live Chat (Order Penumpang <-> Driver, Pusat Bantuan <-> Admin & 3-Way Ticket Dispute Room)
     Route::get('/chat/order/{orderId}', [QuickJekApiController::class, 'getOrderChat']);
     Route::post('/chat/order/{orderId}', [QuickJekApiController::class, 'sendOrderChat']);
+    Route::post('/chat/order/{orderId}/end', [QuickJekApiController::class, 'endOrderChat']);
     Route::get('/chat/support', [QuickJekApiController::class, 'getSupportChat']);
     Route::post('/chat/support', [QuickJekApiController::class, 'sendSupportChat']);
+    Route::get('/tickets', [QuickJekApiController::class, 'listMyTickets']);
+    Route::get('/chat/ticket/{ticketId}', [QuickJekApiController::class, 'getTicketChat']);
+    Route::post('/chat/ticket/{ticketId}', [QuickJekApiController::class, 'sendTicketChat']);
+    Route::post('/tickets/{ticketId}/confirm-resolved', [QuickJekApiController::class, 'confirmTicketResolved']);
     Route::get('/orders', [QuickJekApiController::class, 'listOrders']);
     Route::post('/orders', [QuickJekApiController::class, 'createOrder']);
     Route::get('/orders/{id}', [QuickJekApiController::class, 'showOrder']);
@@ -53,6 +60,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/orders/{id}/verify-barcode', [QuickJekApiController::class, 'verifyPickupBarcode']);
     Route::post('/orders/{id}/cancel', [QuickJekApiController::class, 'cancelOrder']);
     Route::post('/orders/{id}/rate', [QuickJekApiController::class, 'rateOrder']);
+    Route::post('/orders/{id}/tip', [QuickJekApiController::class, 'tipOrder']);
     Route::post('/orders/{id}/complain', [QuickJekApiController::class, 'complainOrder']);
 
     // Driver Endpoints
@@ -61,6 +69,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/driver/toggle-online', [QuickJekApiController::class, 'driverToggleOnline']);
     Route::post('/driver/orders/{id}/accept', [QuickJekApiController::class, 'driverAcceptOrder']);
     Route::post('/driver/orders/{id}/reject', [QuickJekApiController::class, 'driverRejectOrder']);
+    Route::post('/driver/orders/{id}/cancel-noshow', [QuickJekApiController::class, 'driverCancelNoShow']);
     Route::post('/driver/payout', [QuickJekApiController::class, 'driverPayout']);
     Route::put('/driver/bank', [QuickJekApiController::class, 'driverUpdateBank']);
     Route::delete('/driver/account', [QuickJekApiController::class, 'driverCloseAccount']);

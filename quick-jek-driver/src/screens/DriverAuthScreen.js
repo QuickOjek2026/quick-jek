@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -23,6 +23,7 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
 
   // Register Driver fields
   const [regName, setRegName] = useState('');
+  const [regNik, setRegNik] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regVehicle, setRegVehicle] = useState('Ojek Motor & Paket');
@@ -32,6 +33,15 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
   const [stnkPhoto, setStnkPhoto] = useState(null);
   const [simPhoto, setSimPhoto] = useState(null);
   const [ktpPhoto, setKtpPhoto] = useState(null);
+  const [maxPhotoKb, setMaxPhotoKb] = useState(1024);
+
+  useEffect(() => {
+    DriverApi.tariffsConfig()
+      .then((cfg) => {
+        if (cfg?.max_driver_photo_kb) setMaxPhotoKb(Number(cfg.max_driver_photo_kb));
+      })
+      .catch(() => {});
+  }, []);
 
   const pickDocPhoto = async (setter) => {
     try {
@@ -47,6 +57,11 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
       });
       if (!res.canceled && res.assets && res.assets[0]) {
         const asset = res.assets[0];
+        const approxBytes = asset.base64 ? Math.floor((asset.base64.length * 3) / 4) : (asset.fileSize || 0);
+        if (approxBytes > maxPhotoKb * 1024) {
+          showToast(`Ukuran foto melebihi batas maksimal ${maxPhotoKb} KB (${(maxPhotoKb / 1024).toFixed(1)} MB). Pilih foto lebih kecil.`, 'warning');
+          return;
+        }
         const mime = asset.mimeType || 'image/jpeg';
         setter({ uri: asset.uri, dataUrl: `data:${mime};base64,${asset.base64}` });
       }
@@ -95,8 +110,8 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
   };
 
   const handleRegister = async () => {
-    if (!regName.trim() || !regPhone.trim() || !regEmail.trim() || !regPass) {
-      showToast('Lengkapi semua data pendaftaran mitra.', 'warning');
+    if (!regName.trim() || !regNik.trim() || !regPhone.trim() || !regEmail.trim() || !regPass) {
+      showToast('Lengkapi semua data pendaftaran mitra termasuk NIK.', 'warning');
       return;
     }
     if (!driverPhoto || !stnkPhoto || !simPhoto || !ktpPhoto) {
@@ -111,6 +126,7 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
     try {
       const res = await DriverApi.register({
         name: regName.trim(),
+        nik: regNik.trim(),
         phone: regPhone.trim(),
         email: regEmail.trim(),
         password: regPass,
@@ -195,6 +211,8 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
           <View style={{ gap: 10 }}>
             <Text style={styles.label}>Nama Lengkap</Text>
             <TextInput style={styles.input} value={regName} onChangeText={setRegName} placeholder="Nama lengkap Anda" placeholderTextColor="#64748B" />
+            <Text style={styles.label}>NIK (Nomor Induk Kependudukan)</Text>
+            <TextInput style={styles.input} value={regNik} onChangeText={setRegNik} keyboardType="number-pad" maxLength={20} placeholder="16 digit NIK sesuai KTP" placeholderTextColor="#64748B" />
             <Text style={styles.label}>Nomor HP (WhatsApp)</Text>
             <TextInput style={styles.input} value={regPhone} onChangeText={setRegPhone} keyboardType="phone-pad" placeholder="0813-xxxx-xxxx" placeholderTextColor="#64748B" />
             <Text style={styles.label}>Alamat Email</Text>
@@ -226,7 +244,7 @@ export default function DriverAuthScreen({ onAuthenticated, showToast }) {
 
             {/* Upload 4 Dokumen Wajib: Foto Driver, STNK, SIM, KTP */}
             <View style={styles.docsBox}>
-              <Text style={styles.vehicleTitle}>Upload Foto Dokumen Mitra</Text>
+              <Text style={styles.vehicleTitle}>Upload Foto Dokumen Mitra (Maks. {(maxPhotoKb / 1024).toFixed(1)} MB / foto)</Text>
               <View style={styles.docsGrid}>
                 {[
                   { label: 'Foto Driver', state: driverPhoto, setter: setDriverPhoto },

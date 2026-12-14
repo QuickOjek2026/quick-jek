@@ -72,6 +72,46 @@ class QuickJekApiController extends Controller
         return max(1, min(60, $val > 0 ? $val : 5));
     }
 
+    private function getDriverNoChatCancelMinutes(): int
+    {
+        return max(0, min(60, (int) AppSetting::getValue('driver_no_chat_cancel_minutes', '5')));
+    }
+
+    private function getMaxDriverPhotoKb(): int
+    {
+        $kb = (int) AppSetting::getValue('max_driver_photo_kb', '1024');
+        return max(100, min(10240, $kb > 0 ? $kb : 1024));
+    }
+
+    private function checkNoChatAutoCancel(): void
+    {
+        $limitMins = $this->getDriverNoChatCancelMinutes();
+        if ($limitMins <= 0) {
+            return;
+        }
+        $cutoff = now()->subMinutes($limitMins);
+        $stale = Order::where('status', 'accepted')
+            ->whereNull('driver_first_chat_at')
+            ->whereNotNull('accepted_at')
+            ->where('accepted_at', '<=', $cutoff)
+            ->get();
+
+        foreach ($stale as $ord) {
+            $ord->status = 'cancelled';
+            $ord->cancel_reason = "Otomatis dibatalkan: driver tidak mengirim chat awal dalam {$limitMins} menit.";
+            $ord->save();
+
+            if ($ord->payment_method === 'QuickPay' && $ord->customer_id) {
+                $cust = User::find($ord->customer_id);
+                if ($cust) {
+                    $cust->wallet_balance += $ord->fare;
+                    $cust->save();
+                    WalletTransaction::record($cust, 'credit', $ord->fare, "Refund Auto-Cancel (Driver Tanpa Chat) #{$ord->order_code}", $ord->id);
+                }
+            }
+        }
+    }
+
     private function calculateOrderCommission(Order $order): int
     {
         $setting = ServiceSetting::where('service_key', $order->service_type)->first();
@@ -232,16 +272,43 @@ class QuickJekApiController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:120',
-            'email' => 'required|email|unique:users,email',
+            'email' => 'required|email',
             'phone' => 'required|string|max:30',
             'password' => 'required|string|min:6',
             'role' => 'required|in:customer,driver',
+            'nik' => $request->role === 'driver' ? 'required|string|min:8|max:32' : 'nullable|string|max:32',
         ]);
+
+        $email = strtolower(trim($request->email));
+        $phone = trim($request->phone);
+
+        // #17: Email & Phone unique per role (same email/phone allowed for DIFFERENT roles)
+        if (User::where('role', $request->role)->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            return response()->json(['message' => 'Email ini sudah terdaftar pada role yang sama.'], 422);
+        }
+        if (User::where('role', $request->role)->where('phone', $phone)->exists()) {
+            return response()->json(['message' => 'Nomor HP ini sudah terdaftar pada role yang sama.'], 422);
+        }
+
+        // #14: Validate driver photo max size (Admin-configured KB, default 1024 KB = 1 MB)
+        $maxKb = $this->getMaxDriverPhotoKb();
+        $maxBytes = $maxKb * 1024;
+        foreach (['driver_photo' => 'Foto Driver', 'stnk_photo' => 'Foto STNK', 'sim_photo' => 'Foto SIM', 'ktp_photo' => 'Foto KTP'] as $field => $label) {
+            $val = (string) $request->input($field, '');
+            if ($val !== '') {
+                $rawB64 = str_contains($val, ',') ? explode(',', $val, 2)[1] : $val;
+                $byteSize = (int) (strlen($rawB64) * 3 / 4);
+                if ($byteSize > $maxBytes) {
+                    return response()->json(['message' => "{$label} melebihi batas maksimal {$maxKb} KB."], 422);
+                }
+            }
+        }
 
         $user = User::create([
             'name' => $request->name,
-            'email' => $request->email,
-            'phone' => $request->phone,
+            'email' => $email,
+            'phone' => $phone,
+            'nik' => $request->input('nik'),
             'password' => Hash::make($request->password),
             'role' => $request->role,
             'wallet_balance' => 0,
@@ -361,6 +428,8 @@ class QuickJekApiController extends Controller
             'services' => ServiceSetting::all(),
             'promos' => Promo::where('is_active', true)->latest()->get(),
             'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
+            'driver_no_chat_cancel_minutes' => $this->getDriverNoChatCancelMinutes(),
+            'max_driver_photo_kb' => $this->getMaxDriverPhotoKb(),
             'app_fee_enabled' => $fee['enabled'],
             'app_fee_amount' => $fee['amount'],
         ]);
@@ -393,6 +462,7 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
         $this->rotateExpiredOffers();
+        $this->checkNoChatAutoCancel();
 
         $query = Order::latest();
         if ($user->role === 'customer') {
@@ -401,7 +471,17 @@ class QuickJekApiController extends Controller
             $query->where('driver_id', $user->id);
         }
 
-        return response()->json(['orders' => $query->limit(30)->get()]);
+        $orders = $query->limit(30)->get();
+        $orderIds = $orders->pluck('id')->all();
+        $ticketsByOrder = SupportTicket::whereIn('order_id', $orderIds)->latest()->get()->keyBy('order_id');
+
+        $enriched = $orders->map(function ($o) use ($ticketsByOrder) {
+            $arr = $o->toArray();
+            $arr['ticket'] = $ticketsByOrder->get($o->id);
+            return $arr;
+        });
+
+        return response()->json(['orders' => $enriched]);
     }
 
     public function showOrder(Request $request, int $id)
@@ -411,6 +491,7 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
         $this->rotateExpiredOffers();
+        $this->checkNoChatAutoCancel();
         $order = Order::findOrFail($id);
         $driver = $order->driver_id ? User::find($order->driver_id) : null;
 
@@ -679,6 +760,7 @@ class QuickJekApiController extends Controller
         }
 
         $this->rotateExpiredOffers();
+        $this->checkNoChatAutoCancel();
 
         // Active trip first
         $activeOrder = Order::where('driver_id', $driver->id)
@@ -769,6 +851,7 @@ class QuickJekApiController extends Controller
         $order->offered_driver_id = null;
         $order->offer_expires_at = null;
         $order->status = 'accepted';
+        $order->accepted_at = now();
         $order->save();
 
         return response()->json(['order' => $order]);
@@ -803,6 +886,12 @@ class QuickJekApiController extends Controller
         $driver = $this->resolveUser($request);
         if (! $driver || $driver->role !== 'driver') {
             return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $bankNum = trim((string) $driver->bank_account_number);
+        if ($bankNum === '' || $bankNum === '-' || strlen($bankNum) < 6) {
+            return response()->json([
+                'message' => 'Nomor rekening belum diisi! Lengkapi nomor rekening Anda di menu Akun sebelum menarik saldo.',
+            ], 422);
         }
         $amount = $driver->wallet_balance;
         $driver->wallet_balance = 0;
@@ -942,9 +1031,10 @@ class QuickJekApiController extends Controller
             ->get();
 
         return response()->json([
-            'order' => $order->only(['id', 'order_code', 'customer_name', 'driver_name', 'status']),
+            'order' => $order->only(['id', 'order_code', 'customer_name', 'driver_name', 'status', 'chat_closed_by_customer']),
             'messages' => $messages,
             'expired' => false,
+            'closed' => (bool) $order->chat_closed_by_customer,
         ]);
     }
 
@@ -960,9 +1050,19 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Akses chat ditolak.'], 403);
         }
 
+        if ($order->chat_closed_by_customer) {
+            return response()->json(['message' => 'Sesi chat ini telah diakhiri oleh penumpang.'], 422);
+        }
+
         $request->validate([
             'message' => 'required|string|max:1000',
         ]);
+
+        // #3: Record driver's first chat timestamp so auto-cancel won't trigger
+        if ($user->id === $order->driver_id && ! $order->driver_first_chat_at) {
+            $order->driver_first_chat_at = now();
+            $order->save();
+        }
 
         $msg = ChatMessage::create([
             'room_type' => 'order',
@@ -1070,15 +1170,17 @@ class QuickJekApiController extends Controller
         $allUsers = User::whereIn('role', ['customer', 'driver'])
             ->latest()
             ->limit(100)
-            ->get(['id', 'name', 'email', 'phone', 'role', 'is_active', 'driver_status', 'rating', 'wallet_balance', 'vehicle_type', 'plate_number', 'driver_photo', 'stnk_photo', 'sim_photo', 'ktp_photo', 'password_reset_requested', 'password_reset_requested_at', 'created_at']);
+            ->get(['id', 'name', 'email', 'phone', 'nik', 'role', 'is_active', 'driver_status', 'rating', 'wallet_balance', 'vehicle_type', 'plate_number', 'driver_photo', 'stnk_photo', 'sim_photo', 'ktp_photo', 'password_reset_requested', 'password_reset_requested_at', 'created_at']);
 
         $walletTransactions = WalletTransaction::latest()->limit(80)->get();
+        $tickets = SupportTicket::latest()->limit(40)->get();
         $feeCfg = $this->getAppFeeConfig();
 
         return response()->json([
             'pending_users' => $pendingUsers,
             'all_users' => $allUsers,
             'topups' => $topups,
+            'tickets' => $tickets,
             'wallet_transactions' => $walletTransactions,
             'map_points' => $mapPoints,
             'orders' => $orders,
@@ -1086,6 +1188,8 @@ class QuickJekApiController extends Controller
             'qr_image' => AppSetting::getValue('topup_qris_image'),
             'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
             'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
+            'driver_no_chat_cancel_minutes' => $this->getDriverNoChatCancelMinutes(),
+            'max_driver_photo_kb' => $this->getMaxDriverPhotoKb(),
             'app_fee_enabled' => $feeCfg['enabled'],
             'app_fee_amount' => $feeCfg['amount'],
             'counters' => [
@@ -1285,12 +1389,20 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
+        $q = WalletTransaction::where('user_id', $user->id)->latest();
+        if (in_array($request->query('type'), ['credit', 'debit'])) {
+            $q->where('type', $request->query('type'));
+        }
+        if ($request->filled('start_date')) {
+            $q->whereDate('created_at', '>=', $request->query('start_date'));
+        }
+        if ($request->filled('end_date')) {
+            $q->whereDate('created_at', '<=', $request->query('end_date'));
+        }
+
         return response()->json([
             'wallet_balance' => $user->wallet_balance,
-            'transactions' => WalletTransaction::where('user_id', $user->id)
-                ->latest()
-                ->limit(50)
-                ->get(),
+            'transactions' => $q->limit(100)->get(),
         ]);
     }
 
@@ -1354,16 +1466,205 @@ class QuickJekApiController extends Controller
 
         $ticket = SupportTicket::create([
             'ticket_code' => 'TKT-' . strtoupper(Str::random(5)),
+            'order_id' => $order->id,
+            'customer_id' => $order->customer_id,
+            'driver_id' => $order->driver_id,
             'service_label' => $order->service_label . " (#{$order->order_code})",
             'subject' => trim($request->subject),
             'reporter_name' => $user->name,
             'status' => 'open',
+            'customer_confirmed_resolved' => false,
         ]);
 
         return response()->json([
             'message' => "Komplain #{$ticket->ticket_code} berhasil dikirim ke Admin!",
             'ticket' => $ticket,
         ], 201);
+    }
+
+    public function tipOrder(Request $request, int $id)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user || $user->role !== 'customer') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $request->validate(['amount' => 'required|integer|min:1000|max:1000000']);
+        $order = Order::findOrFail($id);
+        if ($order->customer_id !== $user->id || ! $order->driver_id) {
+            return response()->json(['message' => 'Pesanan tidak valid untuk tips.'], 422);
+        }
+        $amt = (int) $request->amount;
+        if ($user->wallet_balance < $amt) {
+            return response()->json(['message' => 'Saldo QuickPay Anda tidak mencukupi untuk memberikan tips ini.'], 422);
+        }
+
+        $user->wallet_balance -= $amt;
+        $user->save();
+        WalletTransaction::record($user, 'debit', $amt, "Tips untuk Driver Order #{$order->order_code}", $order->id);
+
+        $driver = User::find($order->driver_id);
+        if ($driver) {
+            $driver->wallet_balance += $amt;
+            $driver->today_income += $amt;
+            $driver->save();
+            WalletTransaction::record($driver, 'credit', $amt, "Tips dari Penumpang Order #{$order->order_code}", $order->id);
+        }
+
+        $order->tip_amount = ($order->tip_amount ?? 0) + $amt;
+        $order->save();
+
+        return response()->json([
+            'message' => 'Tips Rp ' . number_format($amt, 0, ',', '.') . ' berhasil dikirim ke Driver!',
+            'wallet_balance' => $user->wallet_balance,
+            'order' => $order,
+        ]);
+    }
+
+    public function driverCancelNoShow(Request $request, int $id)
+    {
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $order = Order::findOrFail($id);
+        if ($order->driver_id !== $driver->id || $order->status !== 'arrived_pickup') {
+            return response()->json(['message' => 'Pembatalan hanya dapat dilakukan saat Anda sudah tiba di titik penjemputan.'], 422);
+        }
+
+        $order->status = 'cancelled';
+        $order->cancel_reason = $request->input('reason', 'Customer tidak berada di titik penjemputan.');
+        $order->save();
+
+        if ($order->payment_method === 'QuickPay' && $order->customer_id) {
+            $cust = User::find($order->customer_id);
+            if ($cust) {
+                $cust->wallet_balance += $order->fare;
+                $cust->save();
+                WalletTransaction::record($cust, 'credit', $order->fare, "Refund Batal Jemput #{$order->order_code}", $order->id);
+            }
+        }
+
+        return response()->json(['message' => 'Pesanan dibatalkan karena customer tidak ada di titik jemput.', 'order' => $order]);
+    }
+
+    public function endOrderChat(Request $request, int $orderId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $order = Order::findOrFail($orderId);
+        if ($user->id !== $order->customer_id) {
+            return response()->json(['message' => 'Hanya penumpang yang dapat mengakhiri sesi chat.'], 403);
+        }
+        $order->chat_closed_by_customer = true;
+        $order->save();
+
+        return response()->json(['message' => 'Sesi chat telah diakhiri.', 'closed' => true]);
+    }
+
+    public function listMyTickets(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $q = SupportTicket::latest();
+        if ($user->role === 'customer') {
+            $q->where('customer_id', $user->id);
+        } elseif ($user->role === 'driver') {
+            $q->where('driver_id', $user->id);
+        }
+        return response()->json(['tickets' => $q->limit(30)->get()]);
+    }
+
+    public function getTicketChat(Request $request, int $ticketId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $ticket = SupportTicket::findOrFail($ticketId);
+        $isParticipant = in_array($user->role, ['admin', 'superadmin'])
+            || $user->id === $ticket->customer_id
+            || $user->id === $ticket->driver_id;
+        if (! $isParticipant) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+
+        $messages = ChatMessage::where('room_type', 'ticket')
+            ->where('order_id', $ticket->id)
+            ->orderBy('id', 'asc')
+            ->get();
+
+        return response()->json(['ticket' => $ticket, 'messages' => $messages]);
+    }
+
+    public function sendTicketChat(Request $request, int $ticketId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $ticket = SupportTicket::findOrFail($ticketId);
+        $isParticipant = in_array($user->role, ['admin', 'superadmin'])
+            || $user->id === $ticket->customer_id
+            || $user->id === $ticket->driver_id;
+        if (! $isParticipant) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+        $request->validate(['message' => 'required|string|max:1000']);
+
+        $roleLabel = in_array($user->role, ['admin', 'superadmin']) ? ' (Admin)' : ($user->role === 'driver' ? ' (Driver)' : ' (Penumpang)');
+        $msg = ChatMessage::create([
+            'room_type' => 'ticket',
+            'order_id' => $ticket->id,
+            'user_id' => $ticket->customer_id,
+            'sender_id' => $user->id,
+            'sender_name' => $user->name . $roleLabel,
+            'sender_role' => $user->role,
+            'message' => trim($request->message),
+        ]);
+
+        return response()->json(['message' => $msg], 201);
+    }
+
+    public function confirmTicketResolved(Request $request, int $ticketId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $ticket = SupportTicket::findOrFail($ticketId);
+        if ($user->id !== $ticket->customer_id) {
+            return response()->json(['message' => 'Hanya penumpang pelapor yang dapat mengonfirmasi penyelesaian keluhan.'], 403);
+        }
+        $ticket->customer_confirmed_resolved = true;
+        $ticket->status = 'resolved';
+        $ticket->save();
+
+        return response()->json(['message' => "Keluhan #{$ticket->ticket_code} dikonfirmasi selesai!", 'ticket' => $ticket]);
+    }
+
+    public function adminUpdateOperationalRules(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        if ($request->has('driver_no_chat_cancel_minutes')) {
+            $mins = max(0, min(60, (int) $request->input('driver_no_chat_cancel_minutes')));
+            AppSetting::setValue('driver_no_chat_cancel_minutes', (string) $mins);
+        }
+        if ($request->has('max_driver_photo_kb')) {
+            $kb = max(100, min(10240, (int) $request->input('max_driver_photo_kb')));
+            AppSetting::setValue('max_driver_photo_kb', (string) $kb);
+        }
+
+        return response()->json([
+            'message' => 'Aturan operasional global berhasil diperbarui!',
+            'driver_no_chat_cancel_minutes' => $this->getDriverNoChatCancelMinutes(),
+            'max_driver_photo_kb' => $this->getMaxDriverPhotoKb(),
+        ]);
     }
 
     public function adminToggleUserActive(Request $request, int $id)
