@@ -1,5 +1,9 @@
 <?php
 
+// Prevent Symfony/Laravel from stripping "/api" prefix when routed through Vercel's /api/index.php
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['PHP_SELF'] = '/index.php';
+
 // Ensure writable SQLite database in /tmp on Vercel Serverless when using sqlite
 if ((getenv('DB_CONNECTION') ?: 'sqlite') === 'sqlite') {
     $tmpDb = '/tmp/database.sqlite';
