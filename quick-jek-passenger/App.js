@@ -9,6 +9,7 @@ import HomeScreen from './src/screens/HomeScreen';
 import OrdersScreen from './src/screens/OrdersScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import AccountScreen from './src/screens/AccountScreen';
+import ErrorBoundary from './src/components/ErrorBoundary';
 
 export default function App() {
   const [session, setSession] = useState({
@@ -63,7 +64,8 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <StatusBar style="light" backgroundColor={COLORS.blue} />
 
@@ -143,6 +145,7 @@ export default function App() {
         )}
       </SafeAreaView>
     </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

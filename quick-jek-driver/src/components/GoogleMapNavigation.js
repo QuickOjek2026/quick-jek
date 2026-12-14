@@ -2,20 +2,12 @@ import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { COLORS, GOOGLE_MAPS_API_KEY } from '../config';
 
-let MapView = null;
-let Marker = null;
-let Polyline = null;
-let PROVIDER_GOOGLE = null;
-
-if (Platform.OS !== 'web') {
+function loadMapsModule() {
+  if (Platform.OS === 'web') return null;
   try {
-    const Maps = require('react-native-maps');
-    MapView = Maps.default;
-    Marker = Maps.Marker;
-    Polyline = Maps.Polyline;
-    PROVIDER_GOOGLE = Maps.PROVIDER_GOOGLE;
+    return require('react-native-maps');
   } catch (e) {
-    MapView = null;
+    return null;
   }
 }
 
@@ -39,6 +31,12 @@ export default function GoogleMapNavigation({
     );
   }
 
+  const Maps = loadMapsModule();
+  const MapView = Maps?.default;
+  const Marker = Maps?.Marker;
+  const Polyline = Maps?.Polyline;
+  const PROVIDER_GOOGLE = Maps?.PROVIDER_GOOGLE;
+
   if (!MapView) {
     return (
       <View style={[styles.container, styles.fallback, { height }]}>
@@ -59,9 +57,11 @@ export default function GoogleMapNavigation({
           longitudeDelta: 0.05,
         }}
       >
-        <Marker coordinate={origin} title={origin.title} pinColor={COLORS.blue} />
-        <Marker coordinate={destination} title={destination.title} pinColor={COLORS.yellow} />
-        <Polyline coordinates={[origin, destination]} strokeColor={COLORS.blue} strokeWidth={4} />
+        {Marker && <Marker coordinate={origin} title={origin.title} pinColor={COLORS.blue} />}
+        {Marker && <Marker coordinate={destination} title={destination.title} pinColor={COLORS.yellow} />}
+        {Polyline && (
+          <Polyline coordinates={[origin, destination]} strokeColor={COLORS.blue} strokeWidth={4} />
+        )}
       </MapView>
     </View>
   );

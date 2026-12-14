@@ -9,3 +9,8 @@ quick-jek-passenger/.expo/
 quick-jek-driver/.expo/
 *.log
 .DS_Store
+
+*.apk
+quick-jek-passenger/android/
+quick-jek-driver/android/
+.expo-test-export/

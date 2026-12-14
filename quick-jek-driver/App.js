@@ -11,6 +11,7 @@ import DriverHomeScreen from './src/screens/DriverHomeScreen';
 import DriverEarningsScreen from './src/screens/DriverEarningsScreen';
 import DriverHistoryScreen from './src/screens/DriverHistoryScreen';
 import DriverProfileScreen from './src/screens/DriverProfileScreen';
+import ErrorBoundary from './src/components/ErrorBoundary';
 
 export default function App() {
   const [session, setSession] = useState({
@@ -85,7 +86,8 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <StatusBar style="light" backgroundColor={COLORS.darkBlue} />
 
@@ -227,6 +229,7 @@ export default function App() {
         )}
       </SafeAreaView>
     </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

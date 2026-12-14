@@ -2,20 +2,12 @@ import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { COLORS, GOOGLE_MAPS_API_KEY } from '../config';
 
-let MapView = null;
-let Marker = null;
-let Polyline = null;
-let PROVIDER_GOOGLE = null;
-
-if (Platform.OS !== 'web') {
+function loadMapsModule() {
+  if (Platform.OS === 'web') return null;
   try {
-    const Maps = require('react-native-maps');
-    MapView = Maps.default;
-    Marker = Maps.Marker;
-    Polyline = Maps.Polyline;
-    PROVIDER_GOOGLE = Maps.PROVIDER_GOOGLE;
+    return require('react-native-maps');
   } catch (e) {
-    MapView = null;
+    return null;
   }
 }
 
@@ -40,6 +32,12 @@ export default function GoogleMapTracking({
     );
   }
 
+  const Maps = loadMapsModule();
+  const MapView = Maps?.default;
+  const Marker = Maps?.Marker;
+  const Polyline = Maps?.Polyline;
+  const PROVIDER_GOOGLE = Maps?.PROVIDER_GOOGLE;
+
   if (!MapView) {
     return (
       <View style={[styles.container, styles.fallback, { height }]}>
@@ -63,16 +61,18 @@ export default function GoogleMapTracking({
           longitudeDelta: 0.035,
         }}
       >
-        <Marker coordinate={pickup} title={pickup.title} pinColor={COLORS.blue} />
-        <Marker coordinate={dropoff} title={dropoff.title} pinColor={COLORS.yellow} />
-        {driver && (
+        {Marker && <Marker coordinate={pickup} title={pickup.title} pinColor={COLORS.blue} />}
+        {Marker && <Marker coordinate={dropoff} title={dropoff.title} pinColor={COLORS.yellow} />}
+        {Marker && driver && (
           <Marker coordinate={driver} title={driver.title} pinColor="#081B3A" />
         )}
-        <Polyline
-          coordinates={[pickup, driver || pickup, dropoff]}
-          strokeColor={COLORS.blue}
-          strokeWidth={4}
-        />
+        {Polyline && (
+          <Polyline
+            coordinates={[pickup, driver || pickup, dropoff]}
+            strokeColor={COLORS.blue}
+            strokeWidth={4}
+          />
+        )}
       </MapView>
     </View>
   );
