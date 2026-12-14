@@ -1,0 +1,44 @@
+import { API_BASE_URL } from '../config';
+
+async function request(path, options = {}, token = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `Server error (${res.status})`);
+  }
+  return data;
+}
+
+export const AdminApi = {
+  login: (identifier, password) =>
+    request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password, role: 'admin' }),
+    }),
+  logout: (token) => request('/auth/logout', { method: 'POST' }, token),
+  overview: (token) => request('/admin/overview', { method: 'GET' }, token),
+  verifyUser: (id, action, token) =>
+    request(`/admin/users/${id}/verify`, { method: 'POST', body: JSON.stringify({ action }) }, token),
+  approveTopup: (id, token) =>
+    request(`/admin/topups/${id}/approve`, { method: 'POST' }, token),
+  rejectTopup: (id, token) =>
+    request(`/admin/topups/${id}/reject`, { method: 'POST' }, token),
+  updateTopupQr: (payload, token) =>
+    request('/admin/topup-qr', { method: 'POST', body: JSON.stringify(payload) }, token),
+  replySupportChat: (userId, message, token) =>
+    request(`/admin/support-chat/${userId}/reply`, { method: 'POST', body: JSON.stringify({ message }) }, token),
+  storeMapPoint: (payload, token) =>
+    request('/admin/map-points', { method: 'POST', body: JSON.stringify(payload) }, token),
+  deleteMapPoint: (id, token) =>
+    request(`/admin/map-points/${id}`, { method: 'DELETE' }, token),
+};

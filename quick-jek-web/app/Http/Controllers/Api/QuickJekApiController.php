@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\ChatMessage;
 use App\Models\MapPoint;
 use App\Models\Order;
@@ -158,15 +159,19 @@ class QuickJekApiController extends Controller
         $request->validate([
             'identifier' => 'required|string',
             'password' => 'required|string',
-            'role' => 'required|in:customer,driver',
+            'role' => 'required|in:customer,driver,admin,superadmin',
         ]);
 
         $identifier = trim($request->identifier);
-        $user = User::where(function ($q) use ($identifier) {
-                $q->where('email', $identifier)->orWhere('phone', $identifier);
-            })
-            ->where('role', $request->role)
-            ->first();
+        $userQuery = User::where(function ($q) use ($identifier) {
+            $q->where('email', $identifier)->orWhere('phone', $identifier);
+        });
+        if ($request->role === 'admin') {
+            $userQuery->whereIn('role', ['admin', 'superadmin']);
+        } else {
+            $userQuery->where('role', $request->role);
+        }
+        $user = $userQuery->first();
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             return response()->json(['message' => 'Email/HP atau password tidak sesuai.'], 401);
@@ -752,6 +757,14 @@ class QuickJekApiController extends Controller
         ]);
     }
 
+    public function getTopupQr()
+    {
+        return response()->json([
+            'qr_image' => AppSetting::getValue('topup_qris_image'),
+            'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
+        ]);
+    }
+
     public function listTopupRequests(Request $request)
     {
         $user = $this->resolveUser($request);
@@ -761,6 +774,8 @@ class QuickJekApiController extends Controller
 
         return response()->json([
             'wallet_balance' => $user->wallet_balance,
+            'qr_image' => AppSetting::getValue('topup_qris_image'),
+            'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
             'requests' => TopupRequest::where('user_id', $user->id)
                 ->latest()
                 ->limit(20)
@@ -885,5 +900,217 @@ class QuickJekApiController extends Controller
         ]);
 
         return response()->json(['message' => $msg], 201);
+    }
+
+    private function resolveAdmin(Request $request): ?User
+    {
+        $user = $this->resolveUser($request);
+        if ($user && in_array($user->role, ['admin', 'superadmin'])) {
+            return $user;
+        }
+        return null;
+    }
+
+    public function adminOverview(Request $request)
+    {
+        $admin = $this->resolveAdmin($request);
+        if (! $admin) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+
+        $pendingUsers = User::whereIn('role', ['customer', 'driver'])
+            ->where('driver_status', 'pending')
+            ->latest()
+            ->get(['id', 'name', 'email', 'phone', 'role', 'vehicle_type', 'plate_number', 'created_at']);
+
+        $topups = TopupRequest::latest()->limit(30)->get();
+        $mapPoints = MapPoint::latest()->get();
+        $orders = Order::latest()->limit(20)->get();
+
+        $supportMessages = ChatMessage::where('room_type', 'support')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->groupBy('user_id');
+
+        $supportThreads = [];
+        $latestSupportMessageId = 0;
+        foreach ($supportMessages as $uid => $msgs) {
+            $u = User::find($uid);
+            $last = $msgs->last();
+            if ($last && $last->id > $latestSupportMessageId) {
+                $latestSupportMessageId = $last->id;
+            }
+            $supportThreads[] = [
+                'user_id' => (int) $uid,
+                'user_name' => $u?->name ?? ($msgs->first()?->sender_name ?? 'Pengguna #' . $uid),
+                'user_role' => $u?->role ?? 'customer',
+                'user_phone' => $u?->phone ?? '-',
+                'last_message' => $last?->message ?? '',
+                'last_sender_role' => $last?->sender_role ?? '',
+                'last_id' => $last?->id ?? 0,
+                'messages' => $msgs->values(),
+            ];
+        }
+        usort($supportThreads, fn ($a, $b) => $b['last_id'] <=> $a['last_id']);
+
+        return response()->json([
+            'pending_users' => $pendingUsers,
+            'topups' => $topups,
+            'map_points' => $mapPoints,
+            'orders' => $orders,
+            'support_threads' => $supportThreads,
+            'qr_image' => AppSetting::getValue('topup_qris_image'),
+            'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
+            'counters' => [
+                'pending_users_count' => $pendingUsers->count(),
+                'latest_pending_user_id' => $pendingUsers->max('id') ?? 0,
+                'pending_topups_count' => $topups->where('status', 'pending')->count(),
+                'latest_topup_id' => $topups->max('id') ?? 0,
+                'latest_support_msg_id' => $latestSupportMessageId,
+                'latest_order_id' => $orders->max('id') ?? 0,
+            ],
+        ]);
+    }
+
+    public function adminVerifyUser(Request $request, int $id)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $user = User::whereIn('role', ['customer', 'driver'])->findOrFail($id);
+        $action = $request->input('action', 'approve');
+        if ($action === 'approve') {
+            $user->driver_status = 'approved';
+            $user->is_active = true;
+            $user->save();
+            return response()->json(['message' => "{$user->name} telah disetujui (ACC)!", 'user' => $user]);
+        }
+        $user->driver_status = 'rejected';
+        $user->is_active = false;
+        $user->save();
+        return response()->json(['message' => "Pendaftaran {$user->name} ditolak.", 'user' => $user]);
+    }
+
+    public function adminApproveTopup(Request $request, int $id)
+    {
+        $admin = $this->resolveAdmin($request);
+        if (! $admin) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $topup = TopupRequest::findOrFail($id);
+        if ($topup->status !== 'pending') {
+            return response()->json(['message' => 'Top Up sudah diproses sebelumnya.'], 422);
+        }
+        $user = User::find($topup->user_id);
+        if ($user) {
+            $user->wallet_balance += $topup->amount;
+            $user->save();
+        }
+        $topup->status = 'approved';
+        $topup->admin_note = 'Dikonfirmasi oleh ' . $admin->name;
+        $topup->processed_at = now();
+        $topup->save();
+
+        return response()->json(['message' => 'Top Up berhasil dikonfirmasi & saldo ditambahkan!', 'topup' => $topup]);
+    }
+
+    public function adminRejectTopup(Request $request, int $id)
+    {
+        $admin = $this->resolveAdmin($request);
+        if (! $admin) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $topup = TopupRequest::findOrFail($id);
+        if ($topup->status !== 'pending') {
+            return response()->json(['message' => 'Top Up sudah diproses sebelumnya.'], 422);
+        }
+        $topup->status = 'rejected';
+        $topup->admin_note = 'Ditolak oleh ' . $admin->name;
+        $topup->processed_at = now();
+        $topup->save();
+
+        return response()->json(['message' => 'Permintaan Top Up ditolak.', 'topup' => $topup]);
+    }
+
+    public function adminUpdateTopupQr(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $request->validate([
+            'qr_image' => 'nullable|string',
+            'qr_label' => 'nullable|string|max:150',
+        ]);
+        if ($request->filled('qr_label')) {
+            AppSetting::setValue('topup_qris_label', trim($request->qr_label));
+        }
+        if ($request->filled('qr_image')) {
+            AppSetting::setValue('topup_qris_image', $request->qr_image);
+        }
+        return response()->json([
+            'message' => 'QR Code pembayaran statis berhasil diperbarui!',
+            'qr_image' => AppSetting::getValue('topup_qris_image'),
+            'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
+        ]);
+    }
+
+    public function adminReplySupportChat(Request $request, int $userId)
+    {
+        $admin = $this->resolveAdmin($request);
+        if (! $admin) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $request->validate(['message' => 'required|string|max:1000']);
+
+        $msg = ChatMessage::create([
+            'room_type' => 'support',
+            'order_id' => null,
+            'user_id' => $userId,
+            'sender_id' => $admin->id,
+            'sender_name' => $admin->name . ' (Admin)',
+            'sender_role' => 'admin',
+            'message' => trim($request->message),
+        ]);
+
+        return response()->json(['message' => $msg], 201);
+    }
+
+    public function adminStoreMapPoint(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $request->validate([
+            'name' => 'required|string|max:120',
+            'category' => 'nullable|string|max:60',
+            'coordinates' => 'required|string|max:100',
+            'description' => 'nullable|string|max:255',
+        ]);
+
+        $clean = trim(str_replace(['(', ')'], '', $request->coordinates));
+        $parts = array_map('trim', explode(',', $clean));
+        if (count($parts) !== 2 || ! is_numeric($parts[0]) || ! is_numeric($parts[1])) {
+            return response()->json(['message' => 'Format koordinat tidak valid. Contoh: -6.982413810214561, 112.52537536282325'], 422);
+        }
+
+        $point = MapPoint::create([
+            'name' => trim($request->name),
+            'category' => $request->input('category', 'Umum'),
+            'latitude' => (float) $parts[0],
+            'longitude' => (float) $parts[1],
+            'description' => $request->description,
+        ]);
+
+        return response()->json(['message' => 'Titik poin berhasil ditambahkan!', 'point' => $point], 201);
+    }
+
+    public function adminDeleteMapPoint(Request $request, int $id)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $point = MapPoint::findOrFail($id);
+        $point->delete();
+        return response()->json(['message' => 'Titik poin berhasil dihapus.']);
     }
 }

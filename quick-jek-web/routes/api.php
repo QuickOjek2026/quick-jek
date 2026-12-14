@@ -20,8 +20,19 @@ Route::prefix('v1')->group(function () {
 
     // Customer Wallet, Top Up Requests & Orders
     Route::post('/wallet/topup', [QuickJekApiController::class, 'topUpWallet']);
+    Route::get('/wallet/topup-qr', [QuickJekApiController::class, 'getTopupQr']);
     Route::get('/wallet/topup-requests', [QuickJekApiController::class, 'listTopupRequests']);
     Route::post('/wallet/topup-request', [QuickJekApiController::class, 'createTopupRequest']);
+
+    // Admin Mobile App Endpoints
+    Route::get('/admin/overview', [QuickJekApiController::class, 'adminOverview']);
+    Route::post('/admin/users/{id}/verify', [QuickJekApiController::class, 'adminVerifyUser']);
+    Route::post('/admin/topups/{id}/approve', [QuickJekApiController::class, 'adminApproveTopup']);
+    Route::post('/admin/topups/{id}/reject', [QuickJekApiController::class, 'adminRejectTopup']);
+    Route::post('/admin/topup-qr', [QuickJekApiController::class, 'adminUpdateTopupQr']);
+    Route::post('/admin/support-chat/{userId}/reply', [QuickJekApiController::class, 'adminReplySupportChat']);
+    Route::post('/admin/map-points', [QuickJekApiController::class, 'adminStoreMapPoint']);
+    Route::delete('/admin/map-points/{id}', [QuickJekApiController::class, 'adminDeleteMapPoint']);
 
     // Live Chat (Order Penumpang <-> Driver & Pusat Bantuan <-> Admin)
     Route::get('/chat/order/{orderId}', [QuickJekApiController::class, 'getOrderChat']);

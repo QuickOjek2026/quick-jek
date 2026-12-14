@@ -269,9 +269,31 @@
                 </div>
             </div>
 
-            <!-- ADMIN SECTION 4: KONFIRMASI TOP UP PENUMPANG -->
-            <div id="adm-sec-topups" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
-                <div class="flex items-center justify-between mb-4">
+            <!-- ADMIN SECTION 4: KONFIRMASI TOP UP PENUMPANG + QR CODE STATIS -->
+            <div id="adm-sec-topups" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100 space-y-5">
+                <!-- Static QR Code Pembayaran Settings -->
+                <div class="p-4 rounded-2xl bg-[#EBF3FF]/70 border border-blue-100">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div class="flex-1">
+                            <h3 class="text-sm font-extrabold text-[#081B3A]">QR Code Pembayaran Statis (Top Up)</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Upload gambar QRIS / QR Code pembayaran resmi Quick Jek. Gambar ini otomatis tampil di aplikasi Penumpang saat melakukan Top Up.</p>
+                            <form method="POST" action="{{ route('admin.topup.qr.update') }}" enctype="multipart/form-data" class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                @csrf
+                                <input type="text" name="qr_label" value="{{ $topupQrLabel }}" placeholder="Nama Merchant / Rekening" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                                <input type="file" name="qr_file" accept="image/*" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs">
+                                <button type="submit" class="py-2 px-4 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition">Simpan QR Code</button>
+                            </form>
+                        </div>
+                        @if($topupQrImage)
+                            <div class="shrink-0 text-center">
+                                <img src="{{ $topupQrImage }}" alt="QR Statis" class="w-28 h-28 object-contain bg-white rounded-2xl border border-slate-200 p-1.5 shadow-sm mx-auto">
+                                <span class="text-[10px] font-extrabold text-[#0057D9] block mt-1">QR Aktif</span>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between">
                     <div>
                         <h3 class="text-base font-extrabold text-[#0F172A]">Konfirmasi Top Up QuickPay Penumpang</h3>
                         <p class="text-xs text-slate-500">Periksa foto bukti transfer penumpang sebelum menyetujui penambahan saldo</p>
@@ -396,15 +418,12 @@
                         <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Keterangan (Opsional)</label>
                         <input type="text" name="description" placeholder="Patokan / detail area" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium">
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Latitude</label>
-                        <input type="number" step="any" name="lat" required placeholder="-7.1568" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    <div class="md:col-span-2">
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Koordinat (Latitude, Longitude)</label>
+                        <input type="text" name="coordinates" required placeholder="-6.982413810214561, 112.52537536282325" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono font-bold">
+                        <p class="text-[10px] text-slate-400 mt-0.5">Salin langsung dari Google Maps, contoh: -6.982413810214561, 112.52537536282325</p>
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Longitude</label>
-                        <input type="number" step="any" name="lng" required placeholder="112.6555" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-                    </div>
-                    <div class="flex items-end">
+                    <div class="flex items-center">
                         <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition shadow-sm">
                             + Simpan Titik Poin
                         </button>
@@ -417,8 +436,7 @@
                             <tr class="border-b border-slate-100 text-[11px] font-extrabold text-slate-400 uppercase">
                                 <th class="py-2.5 px-3">Nama Titik Poin</th>
                                 <th class="py-2.5 px-3">Kategori</th>
-                                <th class="py-2.5 px-3">Latitude</th>
-                                <th class="py-2.5 px-3">Longitude</th>
+                                <th class="py-2.5 px-3">Koordinat (Lat, Lng)</th>
                                 <th class="py-2.5 px-3">Keterangan</th>
                                 <th class="py-2.5 px-3 text-right">Aksi</th>
                             </tr>
@@ -428,8 +446,7 @@
                                 <tr class="hover:bg-slate-50/80">
                                     <td class="py-2.5 px-3 font-extrabold text-[#0F172A]">{{ $pt->name }}</td>
                                     <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#EBF3FF] text-[#0057D9] font-bold text-[11px]">{{ $pt->category }}</span></td>
-                                    <td class="py-2.5 px-3 font-mono text-slate-600">{{ $pt->lat }}</td>
-                                    <td class="py-2.5 px-3 font-mono text-slate-600">{{ $pt->lng }}</td>
+                                    <td class="py-2.5 px-3 font-mono text-slate-600">{{ $pt->latitude }}, {{ $pt->longitude }}</td>
                                     <td class="py-2.5 px-3 text-slate-500">{{ $pt->description ?? '-' }}</td>
                                     <td class="py-2.5 px-3 text-right">
                                         <form method="POST" action="{{ route('admin.mappoints.delete', $pt->id) }}" onsubmit="return confirm('Hapus titik poin ini?')">
@@ -440,7 +457,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada titik poin yang ditambahkan.</td></tr>
+                                <tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada titik poin yang ditambahkan.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
@@ -543,10 +560,10 @@
         });
 
         mapPoints.forEach(pt => {
-            const pos = [Number(pt.lat), Number(pt.lng)];
+            const pos = [Number(pt.latitude), Number(pt.longitude)];
             bounds.push(pos);
             L.circleMarker(pos, { radius: 8, fillColor: '#0057D9', color: '#FFC700', weight: 3, fillOpacity: 1 })
-                .bindPopup(`<b>📍 ${pt.name}</b> (${pt.category || 'Umum'})<br/>${pt.description || ''}<br/><small>${pt.lat}, ${pt.lng}</small>`)
+                .bindPopup(`<b>📍 ${pt.name}</b> (${pt.category || 'Umum'})<br/>${pt.description || ''}<br/><small>${pt.latitude}, ${pt.longitude}</small>`)
                 .addTo(map);
         });
 

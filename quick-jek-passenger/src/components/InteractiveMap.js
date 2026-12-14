@@ -23,8 +23,8 @@ export default function InteractiveMap({
       id: pt.id,
       name: pt.name,
       category: pt.category || 'Umum',
-      lat: Number(pt.lat),
-      lng: Number(pt.lng),
+      lat: Number(pt.latitude ?? pt.lat),
+      lng: Number(pt.longitude ?? pt.lng),
     }))
   );
 

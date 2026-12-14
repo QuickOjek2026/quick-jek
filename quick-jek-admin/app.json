@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Quick Jek Admin",
+    "slug": "quick-jek-admin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/logo.jpg",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "id.quickjek.admin",
+      "config": {
+        "googleMapsApiKey": "AIzaSyBBwY7KFXo0CtVVbYIOPad8EHU-dkq5w4U"
+      }
+    },
+    "android": {
+      "package": "id.quickjek.admin",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/logo.jpg"
+      },
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyBBwY7KFXo0CtVVbYIOPad8EHU-dkq5w4U"
+        }
+      }
+    },
+    "web": {
+      "favicon": "./assets/logo.jpg"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "08601622-a68d-4b48-851e-bd73fe6d5789"
+      }
+    },
+    "owner": "quickjek",
+    "plugins": [
+      "expo-audio"
+    ]
+  }
+}

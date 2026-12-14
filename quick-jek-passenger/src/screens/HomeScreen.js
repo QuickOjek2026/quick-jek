@@ -18,6 +18,7 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../config';
 import { PassengerApi } from '../services/api';
+import { triggerQuickJekAlert } from '../utils/notify';
 import InteractiveMap from '../components/InteractiveMap';
 
 export default function HomeScreen({
@@ -54,6 +55,8 @@ export default function HomeScreen({
   const [topupProofDataUrl, setTopupProofDataUrl] = useState(null);
   const [topupSubmitting, setTopupSubmitting] = useState(false);
   const [topupHistory, setTopupHistory] = useState([]);
+  const [topupQrImage, setTopupQrImage] = useState(null);
+  const [topupQrLabel, setTopupQrLabel] = useState('QRIS Resmi Quick Jek');
 
   // Default pickup = real GPS position; default dropoff = EMPTY until user taps/sets destination
   const [pickupCoord, setPickupCoord] = useState({ latitude: -7.1568, longitude: 112.6555 });
@@ -103,9 +106,27 @@ export default function HomeScreen({
       try {
         const res = await PassengerApi.getOrder(activeOrder.id, token);
         if (res.order) {
+          const prevStatus = activeOrder.status;
+          const nextStatus = res.order.status;
           setActiveOrder(res.order);
           if (res.driver) setAssignedDriver(res.driver);
-          if (res.order.status === 'completed') {
+
+          // Notify passenger with "Quick Jek" sound + 5s vibration when driver accepts!
+          if (prevStatus === 'searching' && nextStatus === 'accepted') {
+            const drvName = res.driver?.name || res.order.driver_name || 'Mitra Driver';
+            triggerQuickJekAlert(
+              'Pesanan Diterima Driver!',
+              `${drvName} sedang menuju titik penjemputan Anda.`
+            );
+            showToast(`Driver ${drvName} menerima pesanan Anda!`, 'success');
+          } else if (prevStatus === 'accepted' && nextStatus === 'arrived_pickup') {
+            triggerQuickJekAlert(
+              'Driver Sudah Tiba!',
+              'Mitra Driver sudah sampai di titik penjemputan Anda.'
+            );
+          }
+
+          if (nextStatus === 'completed') {
             onOrderUpdated();
             showToast('Perjalanan selesai! Terima kasih telah menggunakan Quick Jek.', 'success');
           }
@@ -141,6 +162,8 @@ export default function HomeScreen({
       const res = await PassengerApi.listTopupRequests(token);
       if (typeof res.wallet_balance === 'number') onUpdateBalance(res.wallet_balance);
       if (res.requests) setTopupHistory(res.requests);
+      if (res.qr_image) setTopupQrImage(res.qr_image);
+      if (res.qr_label) setTopupQrLabel(res.qr_label);
     } catch (_) {}
   };
 
@@ -672,9 +695,23 @@ export default function HomeScreen({
               <View style={styles.topupInfoCard}>
                 <Text style={styles.topupInfoTitle}>Instruksi Transfer Top Up</Text>
                 <Text style={styles.topupInfoSub}>
-                  Transfer nominal Top Up ke rekening resmi Quick Jek, lalu upload foto bukti transfer. Saldo akan masuk setelah dikonfirmasi oleh Admin.
+                  Scan QR Code pembayaran di bawah ini, lalu upload foto bukti transfer. Saldo akan masuk setelah dikonfirmasi oleh Admin.
                 </Text>
               </View>
+
+              {/* Static QR Code Pembayaran dari Admin */}
+              {topupQrImage ? (
+                <View style={styles.qrBox}>
+                  <Text style={styles.qrLabel}>{topupQrLabel}</Text>
+                  <Image source={{ uri: topupQrImage }} style={styles.qrImage} resizeMode="contain" />
+                  <Text style={styles.qrHint}>Scan QRIS di atas menggunakan M-Banking / E-Wallet Anda</Text>
+                </View>
+              ) : (
+                <View style={styles.qrEmptyBox}>
+                  <Ionicons name="qr-code-outline" size={28} color={COLORS.mutedLight} />
+                  <Text style={styles.qrHint}>QR Code pembayaran belum diatur oleh Admin.</Text>
+                </View>
+              )}
 
               <View style={{ gap: 6 }}>
                 <Text style={styles.tambahanLabel}>Nominal Top Up (Rp)</Text>
@@ -894,4 +931,9 @@ const styles = StyleSheet.create({
   topupHistDate: { fontSize: 10, color: COLORS.mutedLight, marginTop: 2 },
   topupStatusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   topupStatusText: { fontSize: 10, fontWeight: '800' },
+  qrBox: { backgroundColor: '#FFF', borderRadius: 16, padding: 14, borderWidth: 1.5, borderColor: COLORS.blue, alignItems: 'center', gap: 8 },
+  qrLabel: { fontSize: 12, fontWeight: '800', color: COLORS.darkBlue },
+  qrImage: { width: 210, height: 210, borderRadius: 12, backgroundColor: '#F8FAFC' },
+  qrHint: { fontSize: 10, color: COLORS.muted, textAlign: 'center' },
+  qrEmptyBox: { backgroundColor: '#F8FAFC', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', gap: 6 },
 });

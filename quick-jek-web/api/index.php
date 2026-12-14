@@ -4,6 +4,17 @@
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['PHP_SELF'] = '/index.php';
 
+// Trim any stray UTF-8 BOM or CR/LF characters from DB env vars
+foreach (['DB_CONNECTION', 'DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD', 'DB_SSLMODE'] as $k) {
+    $v = getenv($k);
+    if ($v !== false) {
+        $clean = trim(ltrim($v, "\xEF\xBB\xBF"));
+        putenv($k . '=' . $clean);
+        $_ENV[$k] = $clean;
+        $_SERVER[$k] = $clean;
+    }
+}
+
 // Ensure writable SQLite database in /tmp on Vercel Serverless when using sqlite
 if ((getenv('DB_CONNECTION') ?: 'sqlite') === 'sqlite') {
     $tmpDb = '/tmp/database.sqlite';

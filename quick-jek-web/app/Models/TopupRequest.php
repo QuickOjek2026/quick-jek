@@ -13,10 +13,15 @@ class TopupRequest extends Model
         'note',
         'proof_image',
         'status',
+        'admin_note',
+        'processed_at',
     ];
 
     protected function casts(): array
     {
-        return ['amount' => 'integer'];
+        return [
+            'amount' => 'integer',
+            'processed_at' => 'datetime',
+        ];
     }
 }

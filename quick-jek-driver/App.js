@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,6 +8,7 @@ import * as Location from 'expo-location';
 import { Camera } from 'expo-camera';
 import { COLORS } from './src/config';
 import { DriverApi } from './src/services/api';
+import { initQuickJekNotifications, triggerQuickJekAlert } from './src/utils/notify';
 import DriverAuthScreen from './src/screens/DriverAuthScreen';
 import DriverHomeScreen from './src/screens/DriverHomeScreen';
 import DriverEarningsScreen from './src/screens/DriverEarningsScreen';
@@ -32,6 +33,7 @@ function MainDriverApp() {
   const [offeredOrder, setOfferedOrder] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
   const [toast, setToast] = useState(null);
+  const lastNotifiedOfferId = useRef(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -44,6 +46,7 @@ function MainDriverApp() {
       try {
         await Location.requestForegroundPermissionsAsync();
         await Camera.requestCameraPermissionsAsync();
+        await initQuickJekNotifications();
       } catch (_) {}
     })();
   }, []);
@@ -101,6 +104,14 @@ function MainDriverApp() {
         const res = await DriverApi.incomingOrders(session.token);
         setActiveOrder(res.active_order || null);
         setOfferedOrder(res.offered_order || null);
+
+        if (res.offered_order && res.offered_order.id !== lastNotifiedOfferId.current) {
+          lastNotifiedOfferId.current = res.offered_order.id;
+          triggerQuickJekAlert(
+            'Orderan Baru Masuk!',
+            `${res.offered_order.customer_name} • Rp ${(res.offered_order.fare || 0).toLocaleString('id-ID')} (${res.offered_order.distance_km} km)`
+          );
+        }
       } catch (err) {
         if (err.sessionExpired && !activeOrder) {
           performLogout('Sesi login 3 jam telah berakhir. Silakan login kembali.');

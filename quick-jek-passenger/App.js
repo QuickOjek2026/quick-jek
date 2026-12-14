@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import { Camera } from 'expo-camera';
 import { COLORS } from './src/config';
 import { PassengerApi } from './src/services/api';
+import { initQuickJekNotifications } from './src/utils/notify';
 import AuthScreen from './src/screens/AuthScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import OrdersScreen from './src/screens/OrdersScreen';
@@ -40,6 +41,7 @@ function MainApp() {
       try {
         await Location.requestForegroundPermissionsAsync();
         await Camera.requestCameraPermissionsAsync();
+        await initQuickJekNotifications();
       } catch (_) {}
     })();
   }, []);

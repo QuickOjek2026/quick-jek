@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AppSetting;
 use App\Models\ChatMessage;
 use App\Models\MapPoint;
 use App\Models\Order;
@@ -47,6 +48,8 @@ class AdminDashboardController extends Controller
         $completedOrdersCount = $orders->where('status', 'completed')->count();
         $openTicketsCount = $tickets->where('status', 'open')->count();
         $pendingTopupsCount = $topups->where('status', 'pending')->count();
+        $topupQrImage = AppSetting::getValue('topup_qris_image');
+        $topupQrLabel = AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek');
 
         return view('admin.dashboard', [
             'orders' => $orders,
@@ -61,6 +64,8 @@ class AdminDashboardController extends Controller
             'completedOrdersCount' => $completedOrdersCount,
             'openTicketsCount' => $openTicketsCount,
             'pendingTopupsCount' => $pendingTopupsCount,
+            'topupQrImage' => $topupQrImage,
+            'topupQrLabel' => $topupQrLabel,
         ]);
     }
 
@@ -143,6 +148,31 @@ class AdminDashboardController extends Controller
             ->with('active_tab', 'topups');
     }
 
+    public function updateTopupQr(Request $request)
+    {
+        $request->validate([
+            'qr_label' => 'nullable|string|max:150',
+            'qr_file' => 'nullable|image|max:4096',
+            'qr_base64' => 'nullable|string',
+        ]);
+
+        if ($request->filled('qr_label')) {
+            AppSetting::setValue('topup_qris_label', trim($request->qr_label));
+        }
+
+        if ($request->hasFile('qr_file')) {
+            $file = $request->file('qr_file');
+            $mime = $file->getMimeType() ?: 'image/png';
+            $b64 = base64_encode(file_get_contents($file->getRealPath()));
+            AppSetting::setValue('topup_qris_image', "data:{$mime};base64,{$b64}");
+        } elseif ($request->filled('qr_base64')) {
+            AppSetting::setValue('topup_qris_image', $request->qr_base64);
+        }
+
+        return back()->with('success', 'QR Code Pembayaran Statis berhasil disimpan & langsung tampil di aplikasi Penumpang!')
+            ->with('active_tab', 'topups');
+    }
+
     public function replySupportChat(Request $request, int $userId)
     {
         $request->validate([
@@ -167,21 +197,33 @@ class AdminDashboardController extends Controller
         $request->validate([
             'name' => 'required|string|max:120',
             'category' => 'nullable|string|max:60',
-            'lat' => 'required|numeric|between:-90,90',
-            'lng' => 'required|numeric|between:-180,180',
+            'coordinates' => 'required|string|max:100',
             'description' => 'nullable|string|max:255',
         ]);
+
+        $clean = trim(str_replace(['(', ')'], '', $request->coordinates));
+        $parts = array_map('trim', explode(',', $clean));
+        if (count($parts) !== 2 || ! is_numeric($parts[0]) || ! is_numeric($parts[1])) {
+            return back()->with('warning', 'Format koordinat tidak valid. Contoh: -6.982413810214561, 112.52537536282325')
+                ->with('active_tab', 'mappoints');
+        }
+
+        $lat = (float) $parts[0];
+        $lng = (float) $parts[1];
+        if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            return back()->with('warning', 'Nilai latitude (-90..90) atau longitude (-180..180) di luar jangkauan.')
+                ->with('active_tab', 'mappoints');
+        }
 
         MapPoint::create([
             'name' => trim($request->name),
             'category' => $request->input('category', 'Umum'),
-            'lat' => (float) $request->lat,
-            'lng' => (float) $request->lng,
+            'latitude' => $lat,
+            'longitude' => $lng,
             'description' => $request->description,
-            'created_by' => auth()->id(),
         ]);
 
-        return back()->with('success', "Titik poin '{$request->name}' berhasil ditambahkan ke peta!")->with('active_tab', 'mappoints');
+        return back()->with('success', "Titik poin '{$request->name}' ({$lat}, {$lng}) berhasil ditambahkan ke peta!")->with('active_tab', 'mappoints');
     }
 
     public function deleteMapPoint(int $id)
