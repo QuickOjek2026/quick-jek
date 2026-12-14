@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AppState, BackHandler, Image, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -113,10 +113,11 @@ function MainDriverApp() {
     return () => clearInterval(id);
   }, [session?.token, isOnline, Boolean(activeOrder)]);
 
-  // Poll sequential incoming orders & active order status every 5 seconds
+  // Poll sequential incoming orders & active order status (8s idle / 5s active trip, paused in background)
   useEffect(() => {
     if (!session?.token) return;
     const poll = async () => {
+      if (AppState.currentState !== 'active' && !activeOrder) return;
       try {
         const res = await DriverApi.incomingOrders(session.token);
         setActiveOrder(res.active_order || null);
@@ -136,9 +137,9 @@ function MainDriverApp() {
       }
     };
     poll();
-    const id = setInterval(poll, 5000);
+    const id = setInterval(poll, activeOrder ? 5000 : 8000);
     return () => clearInterval(id);
-  }, [session?.token, isOnline]);
+  }, [session?.token, isOnline, Boolean(activeOrder)]);
 
   const loadHistory = async (tkn) => {
     try {

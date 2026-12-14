@@ -11,6 +11,7 @@ use App\Models\SupportTicket;
 use App\Models\TopupRequest;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\MediaStorageService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
@@ -236,12 +237,11 @@ class AdminDashboardController extends Controller
         }
 
         if ($request->hasFile('qr_file')) {
-            $file = $request->file('qr_file');
-            $mime = $file->getMimeType() ?: 'image/png';
-            $b64 = base64_encode(file_get_contents($file->getRealPath()));
-            AppSetting::setValue('topup_qris_image', "data:{$mime};base64,{$b64}");
+            $qrUrl = MediaStorageService::storeImage($request->file('qr_file'), 'qris');
+            AppSetting::setValue('topup_qris_image', $qrUrl);
         } elseif ($request->filled('qr_base64')) {
-            AppSetting::setValue('topup_qris_image', $request->qr_base64);
+            $qrUrl = MediaStorageService::storeImage($request->qr_base64, 'qris');
+            AppSetting::setValue('topup_qris_image', $qrUrl);
         }
 
         return back()->with('success', 'QR Code Pembayaran Statis berhasil disimpan & langsung tampil di aplikasi Penumpang!')
@@ -355,12 +355,9 @@ class AdminDashboardController extends Controller
     public function updateDriverPhotos(Request $request, int $id)
     {
         $user = User::where('role', 'driver')->findOrFail($id);
-        foreach (['driver_photo', 'ktp_photo', 'stnk_photo', 'sim_photo'] as $field) {
+        foreach (['driver_photo' => 'drivers/profile', 'ktp_photo' => 'drivers/ktp', 'stnk_photo' => 'drivers/stnk', 'sim_photo' => 'drivers/sim'] as $field => $folder) {
             if ($request->hasFile($field)) {
-                $file = $request->file($field);
-                $mime = $file->getMimeType() ?: 'image/jpeg';
-                $b64 = base64_encode(file_get_contents($file->getRealPath()));
-                $user->$field = "data:{$mime};base64,{$b64}";
+                $user->$field = MediaStorageService::storeImage($request->file($field), $folder);
             }
         }
         $user->save();

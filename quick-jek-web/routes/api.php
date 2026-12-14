@@ -27,6 +27,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/wallet/transactions', [QuickJekApiController::class, 'walletTransactions']);
 
     // Admin Mobile App Endpoints
+    Route::get('/admin/poll', [QuickJekApiController::class, 'adminPoll']);
     Route::get('/admin/overview', [QuickJekApiController::class, 'adminOverview']);
     Route::post('/admin/users/{id}/verify', [QuickJekApiController::class, 'adminVerifyUser']);
     Route::post('/admin/users/{id}/toggle-active', [QuickJekApiController::class, 'adminToggleUserActive']);

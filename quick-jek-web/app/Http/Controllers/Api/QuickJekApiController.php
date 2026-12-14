@@ -13,6 +13,7 @@ use App\Models\SupportTicket;
 use App\Models\TopupRequest;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\MediaStorageService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -326,10 +327,10 @@ class QuickJekApiController extends Controller
             'bank_name' => $request->role === 'driver' ? 'BCA' : null,
             'bank_account_holder' => $request->role === 'driver' ? $request->name : null,
             'documents_summary' => $request->role === 'driver' ? 'Foto Driver • KTP • SIM • STNK' : 'Akun Penumpang Baru',
-            'driver_photo' => $request->input('driver_photo'),
-            'stnk_photo' => $request->input('stnk_photo'),
-            'sim_photo' => $request->input('sim_photo'),
-            'ktp_photo' => $request->input('ktp_photo'),
+            'driver_photo' => MediaStorageService::storeImage($request->input('driver_photo'), 'drivers/profile'),
+            'stnk_photo' => MediaStorageService::storeImage($request->input('stnk_photo'), 'drivers/stnk'),
+            'sim_photo' => MediaStorageService::storeImage($request->input('sim_photo'), 'drivers/sim'),
+            'ktp_photo' => MediaStorageService::storeImage($request->input('ktp_photo'), 'drivers/ktp'),
         ]);
 
         return response()->json([
@@ -985,11 +986,13 @@ class QuickJekApiController extends Controller
             'note' => 'nullable|string|max:255',
         ]);
 
+        $proofUrl = MediaStorageService::storeImage($request->proof_image, 'topups');
+
         $topup = TopupRequest::create([
             'user_id' => $user->id,
             'user_name' => $user->name,
             'amount' => (int) $request->amount,
-            'proof_image' => $request->proof_image,
+            'proof_image' => $proofUrl,
             'note' => $request->note,
             'status' => 'pending',
         ]);
@@ -1123,6 +1126,24 @@ class QuickJekApiController extends Controller
             return $user;
         }
         return null;
+    }
+
+    public function adminPoll(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+
+        return response()->json([
+            'counters' => [
+                'pending_users_count' => User::whereIn('role', ['customer', 'driver'])->where('driver_status', 'pending')->count(),
+                'latest_pending_user_id' => (int) (User::whereIn('role', ['customer', 'driver'])->where('driver_status', 'pending')->max('id') ?? 0),
+                'pending_topups_count' => TopupRequest::where('status', 'pending')->count(),
+                'latest_topup_id' => (int) (TopupRequest::max('id') ?? 0),
+                'latest_support_msg_id' => (int) (ChatMessage::where('room_type', 'support')->max('id') ?? 0),
+                'latest_order_id' => (int) (Order::max('id') ?? 0),
+            ],
+        ]);
     }
 
     public function adminOverview(Request $request)
@@ -1277,7 +1298,8 @@ class QuickJekApiController extends Controller
             AppSetting::setValue('topup_qris_label', trim($request->qr_label));
         }
         if ($request->filled('qr_image')) {
-            AppSetting::setValue('topup_qris_image', $request->qr_image);
+            $qrUrl = MediaStorageService::storeImage($request->qr_image, 'qris');
+            AppSetting::setValue('topup_qris_image', $qrUrl);
         }
         return response()->json([
             'message' => 'QR Code pembayaran statis berhasil diperbarui!',
@@ -1710,9 +1732,9 @@ class QuickJekApiController extends Controller
             return response()->json(['message' => 'Unauthorized Admin'], 401);
         }
         $user = User::where('role', 'driver')->findOrFail($id);
-        foreach (['ktp_photo', 'stnk_photo', 'sim_photo', 'driver_photo'] as $field) {
+        foreach (['ktp_photo' => 'drivers/ktp', 'stnk_photo' => 'drivers/stnk', 'sim_photo' => 'drivers/sim', 'driver_photo' => 'drivers/profile'] as $field => $folder) {
             if ($request->filled($field)) {
-                $user->$field = $request->input($field);
+                $user->$field = MediaStorageService::storeImage($request->input($field), $folder);
             }
         }
         $user->save();

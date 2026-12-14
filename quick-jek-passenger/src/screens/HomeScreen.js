@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Modal,
   RefreshControl,
@@ -116,6 +117,7 @@ export default function HomeScreen({
     if (activeOrder.status === 'completed' || activeOrder.status === 'cancelled') return;
 
     const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active') return;
       try {
         const res = await PassengerApi.getOrder(activeOrder.id, token);
         if (res.order) {
@@ -148,7 +150,7 @@ export default function HomeScreen({
           }
         }
       } catch (_) {}
-    }, 3000);
+    }, 6000);
 
     return () => clearInterval(timer);
   }, [activeOrder?.id, activeOrder?.status, token]);

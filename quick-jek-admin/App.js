@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   BackHandler,
   Image,
   Modal,
@@ -158,7 +159,25 @@ function MainAdminApp() {
   useEffect(() => {
     if (!session?.token) return;
     fetchOverview(session.token);
-    const id = setInterval(() => fetchOverview(session.token), 5000);
+
+    // Lightweight 10s poll (<200 bytes) that pauses when app is backgrounded & only fetches full overview on changes
+    const id = setInterval(async () => {
+      if (AppState.currentState !== 'active') return;
+      try {
+        const res = await AdminApi.poll(session.token);
+        const c = res?.counters || {};
+        const seen = lastSeenRef.current;
+        const changed =
+          !seen.initialized ||
+          (c.latest_support_msg_id || 0) > seen.msgId ||
+          (c.latest_topup_id || 0) > seen.topupId ||
+          (c.latest_pending_user_id || 0) > seen.userId ||
+          (c.latest_order_id || 0) > seen.orderId;
+        if (changed) {
+          await fetchOverview(session.token);
+        }
+      } catch (_) {}
+    }, 10000);
     return () => clearInterval(id);
   }, [session?.token]);
 

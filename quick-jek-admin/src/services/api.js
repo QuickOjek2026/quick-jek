@@ -26,6 +26,7 @@ export const AdminApi = {
       body: JSON.stringify({ identifier, password, role: 'admin' }),
     }),
   logout: (token) => request('/auth/logout', { method: 'POST' }, token),
+  poll: (token) => request('/admin/poll', { method: 'GET' }, token),
   overview: (token) => request('/admin/overview', { method: 'GET' }, token),
   verifyUser: (id, action, token) =>
     request(`/admin/users/${id}/verify`, { method: 'POST', body: JSON.stringify({ action }) }, token),

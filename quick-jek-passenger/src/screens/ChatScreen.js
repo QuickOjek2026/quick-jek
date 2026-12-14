@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -69,7 +70,9 @@ export default function ChatScreen({
   useEffect(() => {
     if (!mode) return;
     fetchMessages(true);
-    const timer = setInterval(() => fetchMessages(false), 3000);
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') fetchMessages(false);
+    }, 5000);
     return () => clearInterval(timer);
   }, [mode, activeOrder?.id, token]);
 
