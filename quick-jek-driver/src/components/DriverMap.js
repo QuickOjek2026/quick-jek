@@ -29,7 +29,7 @@ export default function DriverMap({
 <body>
   <div id="map"></div>
   <script>
-    const map = L.map('map', { zoomControl: false }).setView([${(oLat + dLat) / 2}, ${(oLng + dLng) / 2}], 13);
+    const map = L.map('map', { zoomControl: true, dragging: true, touchZoom: true }).setView([${(oLat + dLat) / 2}, ${(oLng + dLng) / 2}], 13);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
     const pickupSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="58" viewBox="0 0 64 90">'
       + '<rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>'
@@ -37,8 +37,13 @@ export default function DriverMap({
       + '<text x="32" y="27" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">Pick up</text>'
       + '<text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">point</text>'
       + '</svg>';
+    const dropoffSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="58" viewBox="0 0 64 90">'
+      + '<rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>'
+      + '<circle cx="32" cy="30" r="28" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.5"/>'
+      + '<text x="32" y="34" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">Tujuan</text>'
+      + '</svg>';
     L.marker([${oLat}, ${oLng}], { icon: L.divIcon({ className:'', html: pickupSvg, iconSize:[42,58], iconAnchor:[21,56] }) }).addTo(map);
-    L.marker([${dLat}, ${dLng}], { icon: L.divIcon({ className:'', html:'<div class="pin p2">Tujuan</div>', iconSize:[56,22], iconAnchor:[28,11] }) }).addTo(map);
+    L.marker([${dLat}, ${dLng}], { icon: L.divIcon({ className:'', html: dropoffSvg, iconSize:[42,58], iconAnchor:[21,56] }) }).addTo(map);
     fetch('https://router.project-osrm.org/route/v1/driving/${oLng},${oLat};${dLng},${dLat}?overview=full&geometries=geojson')
       .then(r => r.json())
       .then(d => {

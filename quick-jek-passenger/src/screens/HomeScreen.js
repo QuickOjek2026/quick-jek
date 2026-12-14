@@ -331,29 +331,42 @@ export default function HomeScreen({
               </TouchableOpacity>
             </View>
 
+            {/* PINNED INTERACTIVE MAP ABOVE SCROLLVIEW — SO USER CAN PAN/DRAG MAP FREELY */}
+            <View style={{ marginBottom: 10 }}>
+              {step === 'form' ? (
+                <InteractiveMap
+                  pickup={pickupCoord}
+                  dropoff={dropoffCoord}
+                  draggable
+                  height={225}
+                  onLocationChange={(target, data) => {
+                    if (target === 'pickup') {
+                      setPickupCoord({ latitude: data.latitude, longitude: data.longitude });
+                      setPickupAddr(data.address);
+                    } else {
+                      setDropoffCoord({ latitude: data.latitude, longitude: data.longitude });
+                      setDropoffAddr(data.address);
+                    }
+                  }}
+                  onRouteCalculated={(km, mins) => {
+                    setDistanceKm(km);
+                    setDurationMin(mins);
+                  }}
+                />
+              ) : (
+                <InteractiveMap
+                  pickup={{ latitude: activeOrder?.pickup_lat || pickupCoord.latitude, longitude: activeOrder?.pickup_lng || pickupCoord.longitude }}
+                  dropoff={activeOrder?.dropoff_lat ? { latitude: activeOrder.dropoff_lat, longitude: activeOrder.dropoff_lng } : dropoffCoord}
+                  driver={assignedDriver?.current_lat ? { latitude: assignedDriver.current_lat, longitude: assignedDriver.current_lng } : null}
+                  draggable={false}
+                  height={215}
+                />
+              )}
+            </View>
+
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
               {step === 'form' ? (
                 <View style={{ gap: 10 }}>
-                  {/* 1. LIVE INTERACTIVE MAP WITH DRAGGABLE PICKUP & DROPOFF PINS */}
-                  <InteractiveMap
-                    pickup={pickupCoord}
-                    dropoff={dropoffCoord}
-                    draggable
-                    height={210}
-                    onLocationChange={(target, data) => {
-                      if (target === 'pickup') {
-                        setPickupCoord({ latitude: data.latitude, longitude: data.longitude });
-                        setPickupAddr(data.address);
-                      } else {
-                        setDropoffCoord({ latitude: data.latitude, longitude: data.longitude });
-                        setDropoffAddr(data.address);
-                      }
-                    }}
-                    onRouteCalculated={(km, mins) => {
-                      setDistanceKm(km);
-                      setDurationMin(mins);
-                    }}
-                  />
 
                   {/* Service Switcher Pills */}
                   <View style={styles.pillRow}>
@@ -407,9 +420,9 @@ export default function HomeScreen({
                     </View>
                     <View style={styles.dashedLine} />
                     <View style={styles.routeRow}>
-                      <View style={[styles.dot, { backgroundColor: COLORS.yellow }]} />
+                      <View style={[styles.dot, { backgroundColor: '#16A34A' }]} />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.routeLabel}>TUJUAN ANTAR (KETUK / GESER DI PETA)</Text>
+                        <Text style={styles.routeLabel}>TUJUAN ANTAR (KETUK / GESER PIN HIJAU)</Text>
                         <TextInput
                           style={styles.routeInput}
                           value={dropoffAddr}
@@ -481,15 +494,6 @@ export default function HomeScreen({
                 </View>
               ) : (
                 <View style={{ gap: 10 }}>
-                  {/* Live Tracking Map */}
-                  <InteractiveMap
-                    pickup={{ latitude: activeOrder?.pickup_lat || pickupCoord.latitude, longitude: activeOrder?.pickup_lng || pickupCoord.longitude }}
-                    dropoff={{ latitude: activeOrder?.dropoff_lat || dropoffCoord.latitude, longitude: activeOrder?.dropoff_lng || dropoffCoord.longitude }}
-                    driver={assignedDriver?.current_lat ? { latitude: assignedDriver.current_lat, longitude: assignedDriver.current_lng } : null}
-                    draggable={false}
-                    height={200}
-                  />
-
                   <View style={styles.statusBox}>
                     <Text style={styles.statusTitle}>
                       {activeOrder?.status === 'searching'

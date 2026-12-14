@@ -35,16 +35,15 @@ export default function InteractiveMap({
   <style>
     html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#EBF3FF; }
     .pin-label { font-family: sans-serif; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 10px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.22); }
-    .pin-dropoff { background: #FFC700; color: #0F172A; border: 2px solid #081B3A; }
     .pin-driver { background: #081B3A; color: #FFC700; border: 2px solid #FFC700; }
     .hint { position: absolute; bottom: 8px; left: 8px; right: 8px; z-index: 999; background: rgba(8,27,58,0.86); color: #FFF; font-family: sans-serif; font-size: 10px; font-weight: 700; padding: 5px 10px; border-radius: 10px; text-align: center; pointer-events: none; }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  ${draggable ? '<div class="hint">Geser ikon Pick up point atau ketuk peta untuk memilih titik Tujuan</div>' : ''}
+  ${draggable ? '<div class="hint">Geser peta bebas • Geser pin oranye/hijau atau ketuk peta untuk Tujuan</div>' : ''}
   <script>
-    const map = L.map('map', { zoomControl: false }).setView([${pLat}, ${pLng}], 15);
+    const map = L.map('map', { zoomControl: true, dragging: true, touchZoom: true, scrollWheelZoom: true }).setView([${pLat}, ${pLng}], 15);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap'
@@ -57,8 +56,14 @@ export default function InteractiveMap({
       + '<text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">point</text>'
       + '</svg>';
 
+    const dropoffSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="60" viewBox="0 0 64 90">'
+      + '<rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>'
+      + '<circle cx="32" cy="30" r="28" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.5"/>'
+      + '<text x="32" y="34" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="13">Tujuan</text>'
+      + '</svg>';
+
     const pickupIcon = L.divIcon({ className: '', html: pickupSvg, iconSize: [44, 60], iconAnchor: [22, 58] });
-    const dropoffIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-dropoff">● Tujuan</div>', iconSize: [68, 24], iconAnchor: [34, 12] });
+    const dropoffIcon = L.divIcon({ className: '', html: dropoffSvg, iconSize: [44, 60], iconAnchor: [22, 58] });
     const driverIcon = L.divIcon({ className: '', html: '<div class="pin-label pin-driver">★ Driver</div>', iconSize: [68, 24], iconAnchor: [34, 12] });
 
     const pickupMarker = L.marker([${pLat}, ${pLng}], { icon: pickupIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map);
@@ -164,6 +169,9 @@ export default function InteractiveMap({
         style={{ flex: 1 }}
         javaScriptEnabled
         domStorageEnabled
+        nestedScrollEnabled
+        scrollEnabled={false}
+        overScrollMode="never"
         originWhitelist={['*']}
         onMessage={(event) => {
           try {

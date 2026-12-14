@@ -291,6 +291,12 @@
             <text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">point</text>
         </svg>`;
         const pickupIcon = L.divIcon({ className: '', html: pickupSignSvg, iconSize: [42, 58], iconAnchor: [21, 56] });
+        const dropoffSignSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="58" viewBox="0 0 64 90">
+            <rect x="29" y="54" width="6" height="34" rx="3" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>
+            <circle cx="32" cy="30" r="28" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.5"/>
+            <text x="32" y="34" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="13">Tujuan</text>
+        </svg>`;
+        const dropoffIcon = L.divIcon({ className: '', html: dropoffSignSvg, iconSize: [42, 58], iconAnchor: [21, 56] });
 
         const orders = @json($orders->take(20)->values());
         const drivers = @json($onlineDrivers->values());
@@ -301,7 +307,10 @@
             const d = [Number(ord.dropoff_lat), Number(ord.dropoff_lng)];
             bounds.push(p, d);
             L.marker(p, { icon: pickupIcon })
-                .bindPopup(`<b>#${ord.order_code}</b> (${ord.service_type})<br/>Pelanggan: ${ord.customer_name}<br/>${ord.pickup_address} → ${ord.dropoff_address}`)
+                .bindPopup(`<b>Jemput #${ord.order_code}</b> (${ord.service_type})<br/>Pelanggan: ${ord.customer_name}<br/>${ord.pickup_address}`)
+                .addTo(map);
+            L.marker(d, { icon: dropoffIcon })
+                .bindPopup(`<b>Tujuan #${ord.order_code}</b><br/>${ord.dropoff_address}`)
                 .addTo(map);
             L.polyline([p, d], { color: '#0057D9', weight: 3, dashArray: '6, 6' }).addTo(map);
         });
