@@ -182,9 +182,36 @@ export default function DriverProfileScreen({
 
         {pwdOpen && (
           <View style={styles.subForm}>
-            <TextInput style={styles.input} secureTextEntry value={oldPwd} onChangeText={setOldPwd} placeholder="Password Lama" />
-            <TextInput style={styles.input} secureTextEntry value={newPwd} onChangeText={setNewPwd} placeholder="Password Baru" />
-            <TextInput style={styles.input} secureTextEntry value={confirmPwd} onChangeText={setConfirmPwd} placeholder="Konfirmasi Password Baru" />
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Password Lama</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={oldPwd}
+                onChangeText={setOldPwd}
+                placeholder="Masukkan password lama Anda"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Password Baru</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={newPwd}
+                onChangeText={setNewPwd}
+                placeholder="Minimal 6 karakter"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Konfirmasi Password</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={confirmPwd}
+                onChangeText={setConfirmPwd}
+                placeholder="Ulangi password baru"
+              />
+            </View>
             <TouchableOpacity style={styles.saveBtn} onPress={savePwd}>
               <Text style={styles.saveBtnText}>Perbarui Password</Text>
             </TouchableOpacity>
@@ -290,7 +317,9 @@ const styles = StyleSheet.create({
   editBtn: { backgroundColor: COLORS.yellow, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
   editBtnText: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
   holderText: { fontSize: 11, color: COLORS.muted },
-  subForm: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, gap: 8 },
+  subForm: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, gap: 10 },
+  fieldGroup: { gap: 4 },
+  inputLabel: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
   bankChip: {
     flex: 1,
     paddingVertical: 7,

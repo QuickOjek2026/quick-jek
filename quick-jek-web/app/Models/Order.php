@@ -29,6 +29,7 @@ class Order extends Model
         'promo_code',
         'discount_amount',
         'item_note',
+        'location_note',
         'status',
         'pickup_barcode_required',
         'pickup_barcode',

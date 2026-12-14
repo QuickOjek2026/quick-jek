@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ChatMessage;
+use App\Models\MapPoint;
 use App\Models\Order;
 use App\Models\Promo;
 use App\Models\ServiceSetting;
+use App\Models\TopupRequest;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -213,7 +216,7 @@ class QuickJekApiController extends Controller
             'wallet_balance' => 0,
             'points' => 0,
             'biometric_enabled' => (bool) $request->input('biometric_enabled', true),
-            'pickup_barcode_enabled' => true,
+            'pickup_barcode_enabled' => false,
             'is_active' => false,
             'api_token' => null,
             'driver_session_expires_at' => null,
@@ -424,7 +427,7 @@ class QuickJekApiController extends Controller
             $user->save();
         }
 
-        $barcodeRequired = (bool) $request->input('pickup_barcode_required', $user->pickup_barcode_enabled);
+        $barcodeRequired = (bool) $request->input('pickup_barcode_required', false);
         $barcodeValue = $barcodeRequired ? 'QJK-' . random_int(100000, 999999) : null;
 
         $order = Order::create([
@@ -447,6 +450,7 @@ class QuickJekApiController extends Controller
             'promo_code' => $appliedCode,
             'discount_amount' => $discount,
             'item_note' => $request->item_note,
+            'location_note' => $request->location_note,
             'status' => 'searching',
             'pickup_barcode_required' => $barcodeRequired,
             'pickup_barcode' => $barcodeValue,
@@ -739,5 +743,147 @@ class QuickJekApiController extends Controller
         $driver->save();
 
         return response()->json(['message' => 'Akun mitra telah ditutup permanen.']);
+    }
+
+    public function mapPoints()
+    {
+        return response()->json([
+            'points' => MapPoint::latest()->get(),
+        ]);
+    }
+
+    public function listTopupRequests(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        return response()->json([
+            'wallet_balance' => $user->wallet_balance,
+            'requests' => TopupRequest::where('user_id', $user->id)
+                ->latest()
+                ->limit(20)
+                ->get(['id', 'amount', 'note', 'status', 'admin_note', 'created_at', 'processed_at']),
+        ]);
+    }
+
+    public function createTopupRequest(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $request->validate([
+            'amount' => 'required|integer|min:5000',
+            'proof_image' => 'required|string',
+            'note' => 'nullable|string|max:255',
+        ]);
+
+        $topup = TopupRequest::create([
+            'user_id' => $user->id,
+            'user_name' => $user->name,
+            'amount' => (int) $request->amount,
+            'proof_image' => $request->proof_image,
+            'note' => $request->note,
+            'status' => 'pending',
+        ]);
+
+        return response()->json([
+            'message' => 'Permintaan Top Up berhasil dikirim! Menunggu konfirmasi dari Admin.',
+            'request' => $topup->only(['id', 'amount', 'note', 'status', 'created_at']),
+        ], 201);
+    }
+
+    public function getOrderChat(Request $request, int $orderId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $order = Order::findOrFail($orderId);
+        if ($user->id !== $order->customer_id && $user->id !== $order->driver_id) {
+            return response()->json(['message' => 'Akses chat ditolak.'], 403);
+        }
+
+        $messages = ChatMessage::where('room_type', 'order')
+            ->where('order_id', $order->id)
+            ->orderBy('id', 'asc')
+            ->get();
+
+        return response()->json([
+            'order' => $order->only(['id', 'order_code', 'customer_name', 'driver_name', 'status']),
+            'messages' => $messages,
+        ]);
+    }
+
+    public function sendOrderChat(Request $request, int $orderId)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $order = Order::findOrFail($orderId);
+        if ($user->id !== $order->customer_id && $user->id !== $order->driver_id) {
+            return response()->json(['message' => 'Akses chat ditolak.'], 403);
+        }
+
+        $request->validate([
+            'message' => 'required|string|max:1000',
+        ]);
+
+        $msg = ChatMessage::create([
+            'room_type' => 'order',
+            'order_id' => $order->id,
+            'user_id' => $order->customer_id,
+            'sender_id' => $user->id,
+            'sender_name' => $user->name,
+            'sender_role' => $user->role,
+            'message' => trim($request->message),
+        ]);
+
+        return response()->json(['message' => $msg], 201);
+    }
+
+    public function getSupportChat(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $messages = ChatMessage::where('room_type', 'support')
+            ->where('user_id', $user->id)
+            ->orderBy('id', 'asc')
+            ->get();
+
+        return response()->json(['messages' => $messages]);
+    }
+
+    public function sendSupportChat(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $request->validate([
+            'message' => 'required|string|max:1000',
+        ]);
+
+        $msg = ChatMessage::create([
+            'room_type' => 'support',
+            'order_id' => null,
+            'user_id' => $user->id,
+            'sender_id' => $user->id,
+            'sender_name' => $user->name,
+            'sender_role' => $user->role,
+            'message' => trim($request->message),
+        ]);
+
+        return response()->json(['message' => $msg], 201);
     }
 }

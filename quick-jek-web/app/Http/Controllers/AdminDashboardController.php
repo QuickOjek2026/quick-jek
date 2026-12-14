@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChatMessage;
+use App\Models\MapPoint;
 use App\Models\Order;
 use App\Models\ServiceSetting;
 use App\Models\SupportTicket;
+use App\Models\TopupRequest;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -17,10 +20,33 @@ class AdminDashboardController extends Controller
         $onlineDrivers = User::where('role', 'driver')->where('driver_status', 'approved')->where('is_online', true)->get();
         $services = ServiceSetting::all();
         $tickets = SupportTicket::latest()->get();
+        $topups = TopupRequest::latest()->get();
+        $mapPoints = MapPoint::latest()->get();
+
+        // Group support chat messages by user_id
+        $supportMessages = ChatMessage::where('room_type', 'support')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->groupBy('user_id');
+
+        $supportThreads = [];
+        foreach ($supportMessages as $uid => $msgs) {
+            $u = User::find($uid);
+            $supportThreads[] = [
+                'user_id' => $uid,
+                'user_name' => $u?->name ?? ($msgs->first()?->sender_name ?? 'Pengguna #' . $uid),
+                'user_role' => $u?->role ?? 'customer',
+                'user_phone' => $u?->phone ?? '-',
+                'messages' => $msgs,
+                'last_at' => $msgs->last()?->created_at,
+            ];
+        }
+        usort($supportThreads, fn ($a, $b) => ($b['last_at']?->timestamp ?? 0) <=> ($a['last_at']?->timestamp ?? 0));
 
         $activeOrdersCount = $orders->whereIn('status', ['searching', 'accepted', 'arrived_pickup', 'in_progress'])->count();
         $completedOrdersCount = $orders->where('status', 'completed')->count();
         $openTicketsCount = $tickets->where('status', 'open')->count();
+        $pendingTopupsCount = $topups->where('status', 'pending')->count();
 
         return view('admin.dashboard', [
             'orders' => $orders,
@@ -28,9 +54,13 @@ class AdminDashboardController extends Controller
             'onlineDrivers' => $onlineDrivers,
             'services' => $services,
             'tickets' => $tickets,
+            'topups' => $topups,
+            'mapPoints' => $mapPoints,
+            'supportThreads' => $supportThreads,
             'activeOrdersCount' => $activeOrdersCount,
             'completedOrdersCount' => $completedOrdersCount,
             'openTicketsCount' => $openTicketsCount,
+            'pendingTopupsCount' => $pendingTopupsCount,
         ]);
     }
 
@@ -63,7 +93,7 @@ class AdminDashboardController extends Controller
                 ]);
             }
         }
-        return back()->with('success', 'Tarif dasar 3 layanan wilayah berhasil diperbarui!');
+        return back()->with('success', 'Tarif dasar 3 layanan wilayah berhasil diperbarui!')->with('active_tab', 'tariffs');
     }
 
     public function resolveTicket(int $id)
@@ -72,6 +102,94 @@ class AdminDashboardController extends Controller
         $ticket->status = 'resolved';
         $ticket->save();
 
-        return back()->with('success', "Tiket #{$ticket->ticket_code} ditandai selesai.");
+        return back()->with('success', "Tiket #{$ticket->ticket_code} ditandai selesai.")->with('active_tab', 'tickets');
+    }
+
+    public function approveTopup(int $id)
+    {
+        $topup = TopupRequest::findOrFail($id);
+        if ($topup->status !== 'pending') {
+            return back()->with('warning', 'Permintaan Top Up ini sudah diproses sebelumnya.')->with('active_tab', 'topups');
+        }
+
+        $user = User::find($topup->user_id);
+        if ($user) {
+            $user->wallet_balance += $topup->amount;
+            $user->save();
+        }
+
+        $topup->status = 'approved';
+        $topup->admin_note = 'Dikonfirmasi oleh ' . auth()->user()->name;
+        $topup->processed_at = now();
+        $topup->save();
+
+        return back()->with('success', 'Top Up Rp ' . number_format($topup->amount, 0, ',', '.') . " untuk {$topup->user_name} berhasil dikonfirmasi & saldo ditambahkan!")
+            ->with('active_tab', 'topups');
+    }
+
+    public function rejectTopup(Request $request, int $id)
+    {
+        $topup = TopupRequest::findOrFail($id);
+        if ($topup->status !== 'pending') {
+            return back()->with('warning', 'Permintaan Top Up ini sudah diproses sebelumnya.')->with('active_tab', 'topups');
+        }
+
+        $topup->status = 'rejected';
+        $topup->admin_note = $request->input('admin_note', 'Ditolak oleh ' . auth()->user()->name);
+        $topup->processed_at = now();
+        $topup->save();
+
+        return back()->with('warning', "Permintaan Top Up {$topup->user_name} ditolak.")
+            ->with('active_tab', 'topups');
+    }
+
+    public function replySupportChat(Request $request, int $userId)
+    {
+        $request->validate([
+            'message' => 'required|string|max:1000',
+        ]);
+
+        ChatMessage::create([
+            'room_type' => 'support',
+            'order_id' => null,
+            'user_id' => $userId,
+            'sender_id' => auth()->id(),
+            'sender_name' => auth()->user()->name . ' (Admin)',
+            'sender_role' => 'admin',
+            'message' => trim($request->message),
+        ]);
+
+        return back()->with('success', 'Balasan chat bantuan terkirim!')->with('active_tab', 'support');
+    }
+
+    public function storeMapPoint(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:120',
+            'category' => 'nullable|string|max:60',
+            'lat' => 'required|numeric|between:-90,90',
+            'lng' => 'required|numeric|between:-180,180',
+            'description' => 'nullable|string|max:255',
+        ]);
+
+        MapPoint::create([
+            'name' => trim($request->name),
+            'category' => $request->input('category', 'Umum'),
+            'lat' => (float) $request->lat,
+            'lng' => (float) $request->lng,
+            'description' => $request->description,
+            'created_by' => auth()->id(),
+        ]);
+
+        return back()->with('success', "Titik poin '{$request->name}' berhasil ditambahkan ke peta!")->with('active_tab', 'mappoints');
+    }
+
+    public function deleteMapPoint(int $id)
+    {
+        $point = MapPoint::findOrFail($id);
+        $name = $point->name;
+        $point->delete();
+
+        return back()->with('success', "Titik poin '{$name}' berhasil dihapus.")->with('active_tab', 'mappoints');
     }
 }

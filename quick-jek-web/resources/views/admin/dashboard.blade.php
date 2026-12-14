@@ -24,6 +24,18 @@
                         <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
                         <span>Dashboard Operasional</span>
                     </button>
+                    <button onclick="switchAdminSection('topups')" id="adm-nav-topups" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+                        <i data-lucide="wallet" class="w-4 h-4"></i>
+                        <span>Konfirmasi Top Up ({{ $pendingTopupsCount }})</span>
+                    </button>
+                    <button onclick="switchAdminSection('support')" id="adm-nav-support" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+                        <i data-lucide="message-circle" class="w-4 h-4"></i>
+                        <span>Room Chat Bantuan ({{ count($supportThreads) }})</span>
+                    </button>
+                    <button onclick="switchAdminSection('mappoints')" id="adm-nav-mappoints" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+                        <i data-lucide="map-pinned" class="w-4 h-4"></i>
+                        <span>Titik Poin Peta ({{ $mapPoints->count() }})</span>
+                    </button>
                     <button onclick="switchAdminSection('tariffs')" id="adm-nav-tariffs" class="adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
                         <i data-lucide="tags" class="w-4 h-4"></i>
                         <span>Tarif & 3 Layanan</span>
@@ -139,7 +151,12 @@
                                             <p class="font-bold text-[#0F172A]">{{ $ord->customer_name }}</p>
                                             <p class="text-[11px] text-slate-400">Mitra: {{ $ord->driver_name ?? 'Menunggu konfirmasi driver' }}</p>
                                         </td>
-                                        <td class="py-3 px-3 text-slate-600 font-medium">{{ $ord->pickup_address }} → {{ $ord->dropoff_address }}</td>
+                                        <td class="py-3 px-3 text-slate-600 font-medium">
+                                            {{ $ord->pickup_address }} → {{ $ord->dropoff_address }}
+                                            @if($ord->location_note)
+                                                <p class="text-[11px] text-[#0057D9] font-bold mt-0.5">Patokan: {{ $ord->location_note }}</p>
+                                            @endif
+                                        </td>
                                         <td class="py-3 px-3 font-extrabold text-[#0F172A]">Rp {{ number_format($ord->fare, 0, ',', '.') }}</td>
                                         <td class="py-3 px-3"><span class="px-2.5 py-1 rounded-full font-extrabold text-[10px] {{ $statusStyle }}">{{ $ord->status_label }}</span></td>
                                     </tr>
@@ -251,9 +268,198 @@
                     @endforelse
                 </div>
             </div>
+
+            <!-- ADMIN SECTION 4: KONFIRMASI TOP UP PENUMPANG -->
+            <div id="adm-sec-topups" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-base font-extrabold text-[#0F172A]">Konfirmasi Top Up QuickPay Penumpang</h3>
+                        <p class="text-xs text-slate-500">Periksa foto bukti transfer penumpang sebelum menyetujui penambahan saldo</p>
+                    </div>
+                    <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-[#FFC700] text-[#0F172A]">{{ $pendingTopupsCount }} Menunggu</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @forelse($topups as $tp)
+                        <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between gap-3">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full {{ $tp->status === 'approved' ? 'bg-green-100 text-green-700' : ($tp->status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-[#FFC700] text-[#0F172A]') }}">
+                                        {{ $tp->status === 'approved' ? 'Disetujui' : ($tp->status === 'rejected' ? 'Ditolak' : 'Menunggu Konfirmasi') }}
+                                    </span>
+                                    <h4 class="text-sm font-extrabold text-[#0F172A] mt-1.5">{{ $tp->user_name }}</h4>
+                                    <p class="text-lg font-extrabold text-[#0057D9]">Rp {{ number_format($tp->amount, 0, ',', '.') }}</p>
+                                    @if($tp->note)
+                                        <p class="text-xs text-slate-600 mt-0.5">Catatan: {{ $tp->note }}</p>
+                                    @endif
+                                    <p class="text-[11px] text-slate-400 mt-1">{{ $tp->created_at?->format('d M Y H:i') }}</p>
+                                </div>
+                                @if($tp->proof_image)
+                                    <button type="button" onclick="openProofModal(this.dataset.src)" data-src="{{ $tp->proof_image }}" class="shrink-0 group relative">
+                                        <img src="{{ $tp->proof_image }}" alt="Bukti Transfer" class="w-24 h-24 object-cover rounded-xl border border-slate-200 shadow-sm group-hover:opacity-80 transition">
+                                        <span class="block text-[10px] font-bold text-[#0057D9] mt-1 text-center">Perbesar</span>
+                                    </button>
+                                @endif
+                            </div>
+
+                            @if($tp->status === 'pending')
+                                <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70">
+                                    <form method="POST" action="{{ route('admin.topups.reject', $tp->id) }}">
+                                        @csrf
+                                        <button type="submit" class="w-full py-2 rounded-xl bg-white border border-slate-200 hover:bg-red-50 hover:text-red-600 text-xs font-bold transition">Tolak</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('admin.topups.approve', $tp->id) }}">
+                                        @csrf
+                                        <button type="submit" class="w-full py-2 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition">Konfirmasi (ACC)</button>
+                                    </form>
+                                </div>
+                            @elseif($tp->admin_note)
+                                <p class="text-[11px] font-semibold text-slate-500 pt-2 border-t border-slate-200/70">{{ $tp->admin_note }}</p>
+                            @endif
+                        </div>
+                    @empty
+                        <div class="col-span-2 py-8 text-center text-xs text-slate-400">Belum ada permintaan Top Up dari penumpang.</div>
+                    @endforelse
+                </div>
+            </div>
+
+            <!-- ADMIN SECTION 5: ROOM CHAT BANTUAN -->
+            <div id="adm-sec-support" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
+                <div class="mb-4">
+                    <h3 class="text-base font-extrabold text-[#0F172A]">Room Chat Pusat Bantuan Quick Jek</h3>
+                    <p class="text-xs text-slate-500">Balas pesan bantuan langsung dari Penumpang & Mitra Driver secara real-time</p>
+                </div>
+
+                <div class="space-y-4">
+                    @forelse($supportThreads as $thread)
+                        <div class="rounded-2xl border border-slate-200 overflow-hidden">
+                            <div class="bg-[#081B3A] text-white px-4 py-3 flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-extrabold">{{ $thread['user_name'] }}</span>
+                                    <span class="ml-2 text-[10px] font-extrabold px-2 py-0.5 rounded-full {{ $thread['user_role'] === 'driver' ? 'bg-[#FFC700] text-[#0F172A]' : 'bg-[#0057D9] text-white' }}">
+                                        {{ $thread['user_role'] === 'driver' ? 'Mitra Driver' : 'Penumpang' }}
+                                    </span>
+                                </div>
+                                <span class="text-[11px] text-blue-200">{{ $thread['user_phone'] }}</span>
+                            </div>
+
+                            <div class="p-4 bg-slate-50 max-h-64 overflow-y-auto space-y-2">
+                                @foreach($thread['messages'] as $msg)
+                                    @php $isAdmin = in_array($msg->sender_role, ['admin', 'superadmin']); @endphp
+                                    <div class="flex {{ $isAdmin ? 'justify-end' : 'justify-start' }}">
+                                        <div class="max-w-[80%] rounded-2xl px-3.5 py-2 text-xs {{ $isAdmin ? 'bg-[#0057D9] text-white' : 'bg-white border border-slate-200 text-[#0F172A]' }}">
+                                            <p class="font-extrabold text-[10px] {{ $isAdmin ? 'text-blue-200' : 'text-[#0057D9]' }} mb-0.5">{{ $msg->sender_name }}</p>
+                                            <p class="leading-relaxed">{{ $msg->message }}</p>
+                                            <p class="text-[9px] mt-1 opacity-70 text-right">{{ $msg->created_at?->format('H:i') }}</p>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <form method="POST" action="{{ route('admin.support.reply', $thread['user_id']) }}" class="p-3 bg-white border-t border-slate-200 flex gap-2">
+                                @csrf
+                                <input type="text" name="message" required placeholder="Ketik balasan untuk {{ $thread['user_name'] }}..." class="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:border-[#0057D9]">
+                                <button type="submit" class="px-4 py-2 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition">Kirim</button>
+                            </form>
+                        </div>
+                    @empty
+                        <div class="py-10 text-center text-xs text-slate-400">Belum ada pesan masuk di Pusat Bantuan.</div>
+                    @endforelse
+                </div>
+            </div>
+
+            <!-- ADMIN SECTION 6: TITIK POIN PETA (LATITUDE & LONGITUDE) -->
+            <div id="adm-sec-mappoints" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100 space-y-5">
+                <div>
+                    <h3 class="text-base font-extrabold text-[#0F172A]">Tambah Titik Poin Peta (Latitude & Longitude)</h3>
+                    <p class="text-xs text-slate-500">Titik poin yang ditambahkan akan muncul di peta Admin dan sebagai referensi lokasi di aplikasi Penumpang</p>
+                </div>
+
+                <form method="POST" action="{{ route('admin.mappoints.store') }}" class="p-4 rounded-2xl bg-[#EBF3FF]/60 border border-blue-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    @csrf
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Nama Titik Poin</label>
+                        <input type="text" name="name" required placeholder="Contoh: Terminal Bunder Gresik" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Kategori</label>
+                        <select name="category" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                            <option value="Umum">Umum</option>
+                            <option value="Kampus">Kampus / Sekolah</option>
+                            <option value="Terminal">Terminal / Stasiun</option>
+                            <option value="Resto">Resto / Kuliner</option>
+                            <option value="Mall">Mall / Pusat Belanja</option>
+                            <option value="Rumah Sakit">Rumah Sakit</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Keterangan (Opsional)</label>
+                        <input type="text" name="description" placeholder="Patokan / detail area" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Latitude</label>
+                        <input type="number" step="any" name="lat" required placeholder="-7.1568" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-600 mb-1">Longitude</label>
+                        <input type="number" step="any" name="lng" required placeholder="112.6555" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div class="flex items-end">
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white text-xs font-extrabold transition shadow-sm">
+                            + Simpan Titik Poin
+                        </button>
+                    </div>
+                </form>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-100 text-[11px] font-extrabold text-slate-400 uppercase">
+                                <th class="py-2.5 px-3">Nama Titik Poin</th>
+                                <th class="py-2.5 px-3">Kategori</th>
+                                <th class="py-2.5 px-3">Latitude</th>
+                                <th class="py-2.5 px-3">Longitude</th>
+                                <th class="py-2.5 px-3">Keterangan</th>
+                                <th class="py-2.5 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-xs">
+                            @forelse($mapPoints as $pt)
+                                <tr class="hover:bg-slate-50/80">
+                                    <td class="py-2.5 px-3 font-extrabold text-[#0F172A]">{{ $pt->name }}</td>
+                                    <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#EBF3FF] text-[#0057D9] font-bold text-[11px]">{{ $pt->category }}</span></td>
+                                    <td class="py-2.5 px-3 font-mono text-slate-600">{{ $pt->lat }}</td>
+                                    <td class="py-2.5 px-3 font-mono text-slate-600">{{ $pt->lng }}</td>
+                                    <td class="py-2.5 px-3 text-slate-500">{{ $pt->description ?? '-' }}</td>
+                                    <td class="py-2.5 px-3 text-right">
+                                        <form method="POST" action="{{ route('admin.mappoints.delete', $pt->id) }}" onsubmit="return confirm('Hapus titik poin ini?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-bold text-[11px]">Hapus</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada titik poin yang ditambahkan.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 </section>
+
+<!-- Proof Image Lightbox Modal -->
+<div id="proof-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+    <div class="bg-white rounded-3xl p-3 max-w-lg w-full shadow-2xl" onclick="event.stopPropagation()">
+        <div class="flex items-center justify-between px-2 pb-2">
+            <span class="text-xs font-extrabold text-[#0F172A]">Bukti Transfer Top Up</span>
+            <button type="button" onclick="document.getElementById('proof-modal').classList.add('hidden')" class="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">Tutup</button>
+        </div>
+        <img id="proof-modal-img" src="" alt="Bukti Transfer" class="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-50">
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -277,7 +483,17 @@
         });
     }
 
+    function openProofModal(src) {
+        document.getElementById('proof-modal-img').src = src;
+        document.getElementById('proof-modal').classList.remove('hidden');
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+        const activeTab = @json(session('active_tab'));
+        if (activeTab && document.getElementById(`adm-sec-${activeTab}`)) {
+            switchAdminSection(activeTab);
+        }
+
         const map = L.map('admin-live-map').setView([-7.1568, 112.6555], 11);
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors',
@@ -300,6 +516,7 @@
 
         const orders = @json($orders->take(20)->values());
         const drivers = @json($onlineDrivers->values());
+        const mapPoints = @json($mapPoints->values());
         const bounds = [];
 
         orders.forEach(ord => {
@@ -323,6 +540,14 @@
                     .bindPopup(`<b>Driver Online: ${drv.name}</b><br/>${drv.vehicle_type || ''} • ${drv.plate_number || ''}`)
                     .addTo(map);
             }
+        });
+
+        mapPoints.forEach(pt => {
+            const pos = [Number(pt.lat), Number(pt.lng)];
+            bounds.push(pos);
+            L.circleMarker(pos, { radius: 8, fillColor: '#0057D9', color: '#FFC700', weight: 3, fillOpacity: 1 })
+                .bindPopup(`<b>📍 ${pt.name}</b> (${pt.category || 'Umum'})<br/>${pt.description || ''}<br/><small>${pt.lat}, ${pt.lng}</small>`)
+                .addTo(map);
         });
 
         if (bounds.length > 0) map.fitBounds(bounds, { padding: [30, 30] });

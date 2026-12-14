@@ -281,6 +281,8 @@ function MainDriverApp() {
 
           {activeTab === 'home' && (
             <DriverHomeScreen
+              user={session.user}
+              token={session.token}
               isOnline={isOnline}
               driverStatus={session.user.driver_status}
               offeredOrder={offeredOrder}
@@ -292,6 +294,7 @@ function MainDriverApp() {
               onRejectOrder={handleRejectOrder}
               onVerifyBarcode={handleVerifyBarcode}
               onAdvanceStatus={handleAdvanceStatus}
+              showToast={showToast}
             />
           )}
           {activeTab === 'earnings' && (

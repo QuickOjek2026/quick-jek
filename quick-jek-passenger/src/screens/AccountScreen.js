@@ -139,9 +139,36 @@ export default function AccountScreen({
 
         {pwdOpen && (
           <View style={styles.pwdForm}>
-            <TextInput style={styles.input} secureTextEntry value={oldPwd} onChangeText={setOldPwd} placeholder="Password Lama" />
-            <TextInput style={styles.input} secureTextEntry value={newPwd} onChangeText={setNewPwd} placeholder="Password Baru (minimal 6 karakter)" />
-            <TextInput style={styles.input} secureTextEntry value={confirmPwd} onChangeText={setConfirmPwd} placeholder="Konfirmasi Password Baru" />
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Password Lama</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={oldPwd}
+                onChangeText={setOldPwd}
+                placeholder="Masukkan password lama Anda"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Password Baru</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={newPwd}
+                onChangeText={setNewPwd}
+                placeholder="Minimal 6 karakter"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.inputLabel}>Konfirmasi Password</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                value={confirmPwd}
+                onChangeText={setConfirmPwd}
+                placeholder="Ulangi password baru"
+              />
+            </View>
             <TouchableOpacity style={styles.savePwdBtn} onPress={handleChangePwd}>
               <Text style={styles.savePwdBtnText}>Simpan Password Baru</Text>
             </TouchableOpacity>
@@ -181,8 +208,10 @@ const styles = StyleSheet.create({
   iconAmber: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.amberBg, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { fontSize: 13, fontWeight: '800', color: COLORS.dark },
   cardSub: { fontSize: 11, color: COLORS.mutedLight, marginTop: 2 },
-  pwdForm: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12, gap: 8 },
-  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 42, fontSize: 12 },
+  pwdForm: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12, gap: 10 },
+  fieldGroup: { gap: 4 },
+  inputLabel: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
+  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 42, fontSize: 12, color: COLORS.dark },
   savePwdBtn: { backgroundColor: COLORS.blue, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
   savePwdBtnText: { color: '#FFF', fontSize: 12, fontWeight: '800' },
   menuCard: { backgroundColor: '#FFF', borderRadius: 18, borderWidth: 1, borderColor: COLORS.border },

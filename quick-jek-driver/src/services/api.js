@@ -59,4 +59,12 @@ export const DriverApi = {
     request('/auth/change-password', { method: 'POST', body: JSON.stringify({ old_password, new_password }) }, token),
   closeAccount: (token) =>
     request('/driver/account', { method: 'DELETE' }, token),
+  getOrderChat: (orderId, token) =>
+    request(`/chat/order/${orderId}`, { method: 'GET' }, token),
+  sendOrderChat: (orderId, message, token) =>
+    request(`/chat/order/${orderId}`, { method: 'POST', body: JSON.stringify({ message }) }, token),
+  getSupportChat: (token) =>
+    request('/chat/support', { method: 'GET' }, token),
+  sendSupportChat: (message, token) =>
+    request('/chat/support', { method: 'POST', body: JSON.stringify({ message }) }, token),
 };

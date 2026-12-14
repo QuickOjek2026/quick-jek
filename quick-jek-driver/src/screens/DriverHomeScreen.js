@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,9 +13,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../config';
+import { DriverApi } from '../services/api';
 import DriverMap from '../components/DriverMap';
 
 export default function DriverHomeScreen({
+  user,
+  token,
   isOnline,
   driverStatus,
   offeredOrder,
@@ -26,12 +30,65 @@ export default function DriverHomeScreen({
   onRejectOrder,
   onVerifyBarcode,
   onAdvanceStatus,
+  showToast,
 }) {
   const insets = useSafeAreaInsets();
   const [countdownSec, setCountdownSec] = useState(300);
   const [scannerVisible, setScannerVisible] = useState(false);
   const [manualBarcode, setManualBarcode] = useState('');
   const [camPermission, requestCamPermission] = useCameraPermissions();
+
+  // Live Chat Modal ('order' | 'support' | null)
+  const [chatMode, setChatMode] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatText, setChatText] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatSending, setChatSending] = useState(false);
+  const chatScrollRef = useRef(null);
+
+  const fetchChat = async (showSpinner = false) => {
+    if (!token || !chatMode) return;
+    if (showSpinner) setChatLoading(true);
+    try {
+      if (chatMode === 'order' && activeOrder?.id) {
+        const res = await DriverApi.getOrderChat(activeOrder.id, token);
+        setChatMessages(res.messages || []);
+      } else if (chatMode === 'support') {
+        const res = await DriverApi.getSupportChat(token);
+        setChatMessages(res.messages || []);
+      }
+    } catch (_) {
+    } finally {
+      if (showSpinner) setChatLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!chatMode) return;
+    fetchChat(true);
+    const id = setInterval(() => fetchChat(false), 3000);
+    return () => clearInterval(id);
+  }, [chatMode, activeOrder?.id, token]);
+
+  const handleSendChat = async () => {
+    const trimmed = chatText.trim();
+    if (!trimmed || chatSending) return;
+    setChatSending(true);
+    try {
+      if (chatMode === 'order' && activeOrder?.id) {
+        await DriverApi.sendOrderChat(activeOrder.id, trimmed, token);
+      } else if (chatMode === 'support') {
+        await DriverApi.sendSupportChat(trimmed, token);
+      }
+      setChatText('');
+      await fetchChat(false);
+      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Gagal mengirim pesan.', 'warning');
+    } finally {
+      setChatSending(false);
+    }
+  };
 
   // Live 5-minute countdown for sequential offered order
   useEffect(() => {
@@ -117,10 +174,23 @@ export default function DriverHomeScreen({
             />
 
             <View style={styles.custCard}>
-              <Text style={styles.routeCap}>PELANGGAN</Text>
-              <Text style={styles.custName}>{activeOrder.customer_name}</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.routeCap}>PELANGGAN</Text>
+                  <Text style={styles.custName}>{activeOrder.customer_name}</Text>
+                </View>
+                <TouchableOpacity style={styles.chatBtn} onPress={() => setChatMode('order')}>
+                  <Ionicons name="chatbubble-ellipses" size={15} color={COLORS.dark} />
+                  <Text style={styles.chatBtnText}>Chat Penumpang</Text>
+                </TouchableOpacity>
+              </View>
               <Text style={styles.custMeta}>Jemput: {activeOrder.pickup_address}</Text>
               <Text style={styles.custMeta}>Tujuan: {activeOrder.dropoff_address}</Text>
+              {!!activeOrder.location_note && (
+                <View style={styles.noteBox}>
+                  <Text style={styles.noteText}>Tambahan / Patokan: {activeOrder.location_note}</Text>
+                </View>
+              )}
               <Text style={styles.custMeta}>
                 Tarif: <Text style={{ fontWeight: '800', color: COLORS.blue }}>Rp {(activeOrder.fare || 0).toLocaleString('id-ID')}</Text> ({activeOrder.payment_method})
               </Text>
@@ -224,6 +294,11 @@ export default function DriverHomeScreen({
                     <Text style={styles.noteText}>Catatan: {offeredOrder.item_note}</Text>
                   </View>
                 )}
+                {!!offeredOrder.location_note && (
+                  <View style={styles.noteBox}>
+                    <Text style={styles.noteText}>Tambahan / Patokan: {offeredOrder.location_note}</Text>
+                  </View>
+                )}
               </View>
 
               <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -260,7 +335,83 @@ export default function DriverHomeScreen({
             <View style={[styles.barFill, { width: `${incentivePct}%` }]} />
           </View>
         </View>
+
+        {/* Pusat Bantuan Admin Chat */}
+        <TouchableOpacity style={styles.supportCard} onPress={() => setChatMode('support')}>
+          <View style={styles.supportIcon}>
+            <Ionicons name="headset" size={18} color={COLORS.dark} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.incTitle}>Pusat Bantuan Quick Jek</Text>
+            <Text style={styles.custMeta}>Chat langsung dengan Admin Operasional</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.mutedLight} />
+        </TouchableOpacity>
       </ScrollView>
+
+      {/* LIVE CHAT MODAL (ORDER PENUMPANG / PUSAT BANTUAN ADMIN) */}
+      <Modal visible={Boolean(chatMode)} transparent animationType="slide" statusBarTranslucent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.chatModalCard, { paddingBottom: Math.max(insets.bottom, 16) + 10 }]}>
+            <View style={styles.chatHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.chatTitle}>
+                  {chatMode === 'order'
+                    ? `Chat Penumpang: ${activeOrder?.customer_name || ''}`
+                    : 'Pusat Bantuan Quick Jek (Admin)'}
+                </Text>
+                <Text style={styles.chatSub}>
+                  {chatMode === 'order' ? `Order #${activeOrder?.order_code || ''}` : 'Terhubung langsung ke Admin'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => { setChatMode(null); setChatMessages([]); }}>
+                <Ionicons name="close" size={22} color="#FFF" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              ref={chatScrollRef}
+              style={{ maxHeight: 340, minHeight: 220 }}
+              contentContainerStyle={{ padding: 14, gap: 8 }}
+              onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}
+            >
+              {chatLoading ? (
+                <ActivityIndicator color={COLORS.blue} style={{ marginTop: 30 }} />
+              ) : chatMessages.length === 0 ? (
+                <Text style={[styles.custMeta, { textAlign: 'center', marginTop: 30 }]}>
+                  Belum ada pesan. Mulai percakapan sekarang.
+                </Text>
+              ) : (
+                chatMessages.map((m) => {
+                  const isMe = m.sender_id === user?.id;
+                  return (
+                    <View key={m.id} style={{ flexDirection: 'row', justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
+                      <View style={[styles.chatBubble, isMe ? styles.chatBubbleMe : styles.chatBubbleOther]}>
+                        <Text style={[styles.chatSender, isMe ? { color: '#BFDBFE' } : { color: COLORS.blue }]}>
+                          {isMe ? 'Anda' : m.sender_name}
+                        </Text>
+                        <Text style={[styles.chatMsgText, isMe && { color: '#FFF' }]}>{m.message}</Text>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <View style={styles.chatInputRow}>
+              <TextInput
+                style={styles.chatInput}
+                value={chatText}
+                onChangeText={setChatText}
+                placeholder="Ketik pesan..."
+              />
+              <TouchableOpacity style={styles.chatSendBtn} onPress={handleSendChat} disabled={chatSending}>
+                {chatSending ? <ActivityIndicator size="small" color={COLORS.dark} /> : <Ionicons name="send" size={18} color={COLORS.dark} />}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* CAMERA BARCODE SCANNER MODAL */}
       <Modal visible={scannerVisible} transparent animationType="slide" statusBarTranslucent>
@@ -370,4 +521,20 @@ const styles = StyleSheet.create({
   barcodeInput: { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 44, fontSize: 13, fontWeight: '800' },
   verifyBtn: { backgroundColor: COLORS.blue, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' },
   verifyBtnText: { color: '#FFF', fontWeight: '800', fontSize: 12 },
+  chatBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.yellow, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10 },
+  chatBtnText: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
+  supportCard: { backgroundColor: '#FFF', borderRadius: 18, padding: 14, borderWidth: 1, borderColor: '#F1F5F9', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  supportIcon: { width: 38, height: 38, borderRadius: 14, backgroundColor: COLORS.yellow, alignItems: 'center', justifyContent: 'center' },
+  chatModalCard: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  chatHeader: { backgroundColor: COLORS.blue, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  chatTitle: { fontSize: 14, fontWeight: '800', color: '#FFF' },
+  chatSub: { fontSize: 10, color: '#DBEAFE', marginTop: 2 },
+  chatBubble: { maxWidth: '80%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
+  chatBubbleMe: { backgroundColor: COLORS.blue, borderBottomRightRadius: 4 },
+  chatBubbleOther: { backgroundColor: '#F1F5F9', borderBottomLeftRadius: 4 },
+  chatSender: { fontSize: 10, fontWeight: '800', marginBottom: 2 },
+  chatMsgText: { fontSize: 13, color: COLORS.dark },
+  chatInputRow: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: COLORS.border },
+  chatInput: { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 42, fontSize: 13 },
+  chatSendBtn: { width: 42, height: 42, borderRadius: 12, backgroundColor: COLORS.yellow, alignItems: 'center', justifyContent: 'center' },
 });

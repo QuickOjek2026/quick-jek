@@ -12,11 +12,22 @@ export default function InteractiveMap({
   pickup = { latitude: -7.1568, longitude: 112.6555 },
   dropoff = null,
   driver = null,
+  mapPoints = [],
   draggable = true,
   height = 225,
   onLocationChange,
   onRouteCalculated,
 }) {
+  const mapPointsJson = JSON.stringify(
+    (mapPoints || []).map((pt) => ({
+      id: pt.id,
+      name: pt.name,
+      category: pt.category || 'Umum',
+      lat: Number(pt.lat),
+      lng: Number(pt.lng),
+    }))
+  );
+
   const html = useMemo(() => {
     const pLat = Number(pickup?.latitude) || -7.1568;
     const pLng = Number(pickup?.longitude) || 112.6555;
@@ -69,6 +80,29 @@ export default function InteractiveMap({
     const pickupMarker = L.marker([${pLat}, ${pLng}], { icon: pickupIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map);
     let dropoffMarker = ${hasDropoff ? `L.marker([${dLat}, ${dLng}], { icon: dropoffIcon, draggable: ${draggable ? 'true' : 'false'} }).addTo(map)` : 'null'};
     ${drvLat && drvLng ? `L.marker([${drvLat}, ${drvLng}], { icon: driverIcon }).addTo(map);` : ''}
+
+    const adminPoints = ${mapPointsJson};
+    adminPoints.forEach((pt) => {
+      if (!isNaN(pt.lat) && !isNaN(pt.lng)) {
+        const poi = L.circleMarker([pt.lat, pt.lng], {
+          radius: 7, fillColor: '#0057D9', color: '#FFC700', weight: 2.5, fillOpacity: 0.95
+        }).addTo(map);
+        poi.bindTooltip(pt.name, { direction: 'top', offset: [0, -6] });
+        if (${draggable ? 'true' : 'false'}) {
+          poi.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            if (!dropoffMarker) {
+              dropoffMarker = L.marker([pt.lat, pt.lng], { icon: dropoffIcon, draggable: true }).addTo(map);
+              bindDropoffEvents(dropoffMarker);
+            } else {
+              dropoffMarker.setLatLng([pt.lat, pt.lng]);
+            }
+            postMsg({ type: 'pinMoved', target: 'dropoff', lat: pt.lat, lng: pt.lng, address: pt.name });
+            updateRoute();
+          });
+        }
+      }
+    });
 
     let routeLine = null;
 
@@ -160,6 +194,7 @@ export default function InteractiveMap({
     driver?.latitude,
     driver?.longitude,
     draggable,
+    mapPointsJson,
   ]);
 
   return (

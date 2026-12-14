@@ -20,8 +20,11 @@ function MainApp() {
   const [session, setSession] = useState(null);
   const [activeTab, setActiveTab] = useState('home');
   const [balance, setBalance] = useState(0);
-  const [pickupBarcodeEnabled, setPickupBarcodeEnabled] = useState(true);
+  const [pickupBarcodeEnabled, setPickupBarcodeEnabled] = useState(false);
   const [history, setHistory] = useState([]);
+  const [rawOrders, setRawOrders] = useState([]);
+  const [mapPoints, setMapPoints] = useState([]);
+  const [selectedChatOrder, setSelectedChatOrder] = useState(null);
   const [tariffs, setTariffs] = useState([]);
   const [promos, setPromos] = useState([]);
   const [toast, setToast] = useState(null);
@@ -49,10 +52,23 @@ function MainApp() {
       if (cfg.promos) setPromos(cfg.promos);
     } catch (_) {}
 
+    try {
+      const mp = await PassengerApi.getMapPoints();
+      if (mp.points) setMapPoints(mp.points);
+    } catch (_) {}
+
     if (tkn) {
+      try {
+        const meRes = await PassengerApi.me(tkn);
+        if (meRes.user && typeof meRes.user.wallet_balance === 'number') {
+          setBalance(meRes.user.wallet_balance);
+        }
+      } catch (_) {}
+
       try {
         const res = await PassengerApi.listOrders(tkn);
         if (res.orders) {
+          setRawOrders(res.orders);
           setHistory(
             res.orders.map((o) => ({
               id: o.id,
@@ -72,7 +88,7 @@ function MainApp() {
   const handleAuthenticated = (authData) => {
     setSession(authData);
     setBalance(authData.user.wallet_balance ?? 0);
-    setPickupBarcodeEnabled(authData.user.pickup_barcode_enabled ?? true);
+    setPickupBarcodeEnabled(Boolean(authData.user.pickup_barcode_enabled ?? false));
     setActiveTab('home');
     refreshData(authData.token);
   };
@@ -114,16 +130,30 @@ function MainApp() {
               balance={balance}
               promos={promos}
               tariffs={tariffs}
+              mapPoints={mapPoints}
               pickupBarcodeEnabled={pickupBarcodeEnabled}
               onTogglePickupBarcode={handleToggleBarcode}
               onUpdateBalance={setBalance}
               onOrderUpdated={() => refreshData()}
               onNavigateTab={setActiveTab}
+              onOpenOrderChat={(order) => {
+                setSelectedChatOrder(order);
+                setActiveTab('chat');
+              }}
               showToast={showToast}
             />
           )}
           {activeTab === 'orders' && <OrdersScreen history={history} />}
-          {activeTab === 'chat' && <ChatScreen showToast={showToast} />}
+          {activeTab === 'chat' && (
+            <ChatScreen
+              user={session.user}
+              token={session.token}
+              orders={rawOrders}
+              initialOrder={selectedChatOrder}
+              onClearInitialOrder={() => setSelectedChatOrder(null)}
+              showToast={showToast}
+            />
+          )}
           {activeTab === 'account' && (
             <AccountScreen
               user={session.user}

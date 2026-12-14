@@ -36,8 +36,22 @@ export const PassengerApi = {
     request('/auth/me', { method: 'GET' }, token),
   tariffsAndPromos: () =>
     request('/services/tariffs', { method: 'GET' }),
+  getMapPoints: () =>
+    request('/map-points', { method: 'GET' }),
   topUpWallet: (amount, token) =>
     request('/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) }, token),
+  listTopupRequests: (token) =>
+    request('/wallet/topup-requests', { method: 'GET' }, token),
+  createTopupRequest: (payload, token) =>
+    request('/wallet/topup-request', { method: 'POST', body: JSON.stringify(payload) }, token),
+  getOrderChat: (orderId, token) =>
+    request(`/chat/order/${orderId}`, { method: 'GET' }, token),
+  sendOrderChat: (orderId, message, token) =>
+    request(`/chat/order/${orderId}`, { method: 'POST', body: JSON.stringify({ message }) }, token),
+  getSupportChat: (token) =>
+    request('/chat/support', { method: 'GET' }, token),
+  sendSupportChat: (message, token) =>
+    request('/chat/support', { method: 'POST', body: JSON.stringify({ message }) }, token),
   listOrders: (token) =>
     request('/orders', { method: 'GET' }, token),
   createOrder: (payload, token) =>

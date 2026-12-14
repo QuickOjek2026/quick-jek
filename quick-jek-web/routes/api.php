@@ -13,12 +13,21 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/biometric', [QuickJekApiController::class, 'toggleBiometric']);
     Route::post('/auth/pickup-barcode', [QuickJekApiController::class, 'togglePickupBarcode']);
 
-    // Services, Tariffs & Active Promos
+    // Services, Tariffs, Promos & Admin Map Points
     Route::get('/services/tariffs', [QuickJekApiController::class, 'tariffs']);
     Route::get('/promos', [QuickJekApiController::class, 'activePromos']);
+    Route::get('/map-points', [QuickJekApiController::class, 'mapPoints']);
 
-    // Customer Wallet & Orders
+    // Customer Wallet, Top Up Requests & Orders
     Route::post('/wallet/topup', [QuickJekApiController::class, 'topUpWallet']);
+    Route::get('/wallet/topup-requests', [QuickJekApiController::class, 'listTopupRequests']);
+    Route::post('/wallet/topup-request', [QuickJekApiController::class, 'createTopupRequest']);
+
+    // Live Chat (Order Penumpang <-> Driver & Pusat Bantuan <-> Admin)
+    Route::get('/chat/order/{orderId}', [QuickJekApiController::class, 'getOrderChat']);
+    Route::post('/chat/order/{orderId}', [QuickJekApiController::class, 'sendOrderChat']);
+    Route::get('/chat/support', [QuickJekApiController::class, 'getSupportChat']);
+    Route::post('/chat/support', [QuickJekApiController::class, 'sendSupportChat']);
     Route::get('/orders', [QuickJekApiController::class, 'listOrders']);
     Route::post('/orders', [QuickJekApiController::class, 'createOrder']);
     Route::get('/orders/{id}', [QuickJekApiController::class, 'showOrder']);

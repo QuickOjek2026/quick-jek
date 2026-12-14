@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../config';
 import { PassengerApi } from '../services/api';
 import InteractiveMap from '../components/InteractiveMap';
@@ -25,11 +26,13 @@ export default function HomeScreen({
   balance,
   promos = [],
   tariffs = [],
+  mapPoints = [],
   pickupBarcodeEnabled,
   onTogglePickupBarcode,
   onUpdateBalance,
   onOrderUpdated,
   onNavigateTab,
+  onOpenOrderChat,
   showToast,
 }) {
   const insets = useSafeAreaInsets();
@@ -38,9 +41,19 @@ export default function HomeScreen({
   const [selectedService, setSelectedService] = useState('motor');
   const [subType, setSubType] = useState('Kirim Paket');
   const [itemNote, setItemNote] = useState('');
+  const [locationNote, setLocationNote] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('QuickPay');
   const [submitting, setSubmitting] = useState(false);
+
+  // Top Up Form Modal (Upload Transfer Proof -> Admin Confirmation)
+  const [topupVisible, setTopupVisible] = useState(false);
+  const [topupAmount, setTopupAmount] = useState('50000');
+  const [topupNote, setTopupNote] = useState('');
+  const [topupProofUri, setTopupProofUri] = useState(null);
+  const [topupProofDataUrl, setTopupProofDataUrl] = useState(null);
+  const [topupSubmitting, setTopupSubmitting] = useState(false);
+  const [topupHistory, setTopupHistory] = useState([]);
 
   // Default pickup = real GPS position; default dropoff = EMPTY until user taps/sets destination
   const [pickupCoord, setPickupCoord] = useState({ latitude: -7.1568, longitude: 112.6555 });
@@ -122,13 +135,69 @@ export default function HomeScreen({
     setSheetVisible(true);
   };
 
-  const handleTopUp = async () => {
+  const openTopUpModal = async () => {
+    setTopupVisible(true);
     try {
-      const res = await PassengerApi.topUpWallet(50000, token);
-      onUpdateBalance(res.wallet_balance);
-      showToast('Top Up QuickPay +Rp 50.000 berhasil!', 'success');
+      const res = await PassengerApi.listTopupRequests(token);
+      if (typeof res.wallet_balance === 'number') onUpdateBalance(res.wallet_balance);
+      if (res.requests) setTopupHistory(res.requests);
+    } catch (_) {}
+  };
+
+  const pickTransferProof = async (useCamera = false) => {
+    try {
+      const perm = useCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Izin akses foto/kamera diperlukan untuk upload bukti transfer.', 'warning');
+        return;
+      }
+      const result = useCamera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.4, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.4, base64: true });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setTopupProofUri(asset.uri);
+        const mime = asset.mimeType || 'image/jpeg';
+        setTopupProofDataUrl(`data:${mime};base64,${asset.base64}`);
+      }
     } catch (err) {
-      showToast(err.message || 'Gagal Top Up', 'warning');
+      showToast('Gagal memilih foto bukti transfer.', 'warning');
+    }
+  };
+
+  const handleSubmitTopUp = async () => {
+    const nominal = parseInt(String(topupAmount).replace(/\D/g, ''), 10);
+    if (!nominal || nominal < 5000) {
+      showToast('Nominal Top Up minimal Rp 5.000.', 'warning');
+      return;
+    }
+    if (!topupProofDataUrl) {
+      showToast('Silakan upload foto bukti transfer terlebih dahulu.', 'warning');
+      return;
+    }
+    setTopupSubmitting(true);
+    try {
+      await PassengerApi.createTopupRequest(
+        {
+          amount: nominal,
+          proof_image: topupProofDataUrl,
+          note: topupNote.trim() || null,
+        },
+        token
+      );
+      setTopupNote('');
+      setTopupProofUri(null);
+      setTopupProofDataUrl(null);
+      const res = await PassengerApi.listTopupRequests(token);
+      if (res.requests) setTopupHistory(res.requests);
+      showToast('Bukti Top Up terkirim! Menunggu konfirmasi dari Admin.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengirim permintaan Top Up.', 'warning');
+    } finally {
+      setTopupSubmitting(false);
     }
   };
 
@@ -157,6 +226,7 @@ export default function HomeScreen({
           payment_method: paymentMethod,
           promo_code: matchedPromo ? matchedPromo.code : null,
           item_note: itemNote,
+          location_note: locationNote.trim() || null,
           pickup_barcode_required: pickupBarcodeEnabled,
         },
         token
@@ -236,7 +306,7 @@ export default function HomeScreen({
             </View>
 
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TouchableOpacity style={styles.walletAction} onPress={handleTopUp}>
+              <TouchableOpacity style={styles.walletAction} onPress={openTopUpModal}>
                 <View style={[styles.walletActionIcon, { backgroundColor: COLORS.yellow }]}>
                   <Ionicons name="add" size={15} color={COLORS.dark} />
                 </View>
@@ -337,6 +407,7 @@ export default function HomeScreen({
                 <InteractiveMap
                   pickup={pickupCoord}
                   dropoff={dropoffCoord}
+                  mapPoints={mapPoints}
                   draggable
                   height={225}
                   onLocationChange={(target, data) => {
@@ -434,6 +505,18 @@ export default function HomeScreen({
                     </View>
                   </View>
 
+                  {/* Tambahan / Patokan Lokasi */}
+                  <View style={styles.tambahanBox}>
+                    <Text style={styles.tambahanLabel}>Tambahan</Text>
+                    <TextInput
+                      style={styles.tambahanInput}
+                      value={locationNote}
+                      onChangeText={setLocationNote}
+                      placeholder="Patokan lokasi / catatan tambahan (cth: Depan pagar biru)"
+                      placeholderTextColor={COLORS.mutedLight}
+                    />
+                  </View>
+
                   {/* Pickup Security Barcode Toggle */}
                   <View style={styles.barcodeToggleRow}>
                     <View style={{ flex: 1 }}>
@@ -529,14 +612,26 @@ export default function HomeScreen({
 
                   {assignedDriver && (
                     <View style={styles.driverCard}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <View style={styles.driverAvatar}>
-                          <Text style={styles.driverAvatarText}>{(assignedDriver.name || 'DR').slice(0, 2).toUpperCase()}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                          <View style={styles.driverAvatar}>
+                            <Text style={styles.driverAvatarText}>{(assignedDriver.name || 'DR').slice(0, 2).toUpperCase()}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.driverName}>{assignedDriver.name} ★ {assignedDriver.rating || '4.95'}</Text>
+                            <Text style={styles.driverVehicle}>{assignedDriver.vehicle_type} • {assignedDriver.plate_number}</Text>
+                          </View>
                         </View>
-                        <View>
-                          <Text style={styles.driverName}>{assignedDriver.name} ★ {assignedDriver.rating || '4.95'}</Text>
-                          <Text style={styles.driverVehicle}>{assignedDriver.vehicle_type} • {assignedDriver.plate_number}</Text>
-                        </View>
+                        <TouchableOpacity
+                          style={styles.chatDriverBtn}
+                          onPress={() => {
+                            setSheetVisible(false);
+                            if (onOpenOrderChat) onOpenOrderChat(activeOrder);
+                          }}
+                        >
+                          <Ionicons name="chatbubble-ellipses" size={16} color={COLORS.dark} />
+                          <Text style={styles.chatDriverBtnText}>Chat</Text>
+                        </TouchableOpacity>
                       </View>
                     </View>
                   )}
@@ -554,6 +649,126 @@ export default function HomeScreen({
                       </Text>
                     </View>
                   )}
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      {/* TOP UP MODAL WITH TRANSFER PROOF PHOTO -> ADMIN CONFIRMATION */}
+      <Modal visible={topupVisible} transparent animationType="slide" statusBarTranslucent>
+        <View style={styles.sheetBackdrop}>
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 24) + 16 }]}>
+            <View style={styles.sheetTopRow}>
+              <View style={styles.sheetBadge}>
+                <Text style={styles.sheetBadgeText}>Top Up Saldo QuickPay</Text>
+              </View>
+              <TouchableOpacity style={styles.closeBtn} onPress={() => setTopupVisible(false)}>
+                <Ionicons name="close" size={18} color={COLORS.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
+              <View style={styles.topupInfoCard}>
+                <Text style={styles.topupInfoTitle}>Instruksi Transfer Top Up</Text>
+                <Text style={styles.topupInfoSub}>
+                  Transfer nominal Top Up ke rekening resmi Quick Jek, lalu upload foto bukti transfer. Saldo akan masuk setelah dikonfirmasi oleh Admin.
+                </Text>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={styles.tambahanLabel}>Nominal Top Up (Rp)</Text>
+                <TextInput
+                  style={styles.tambahanInput}
+                  keyboardType="numeric"
+                  value={topupAmount}
+                  onChangeText={setTopupAmount}
+                  placeholder="Minimal 5000"
+                />
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  {['20000', '50000', '100000', '200000'].map((amt) => (
+                    <TouchableOpacity
+                      key={amt}
+                      style={[styles.amtChip, topupAmount === amt && styles.amtChipActive]}
+                      onPress={() => setTopupAmount(amt)}
+                    >
+                      <Text style={[styles.amtChipText, topupAmount === amt && { color: '#FFF' }]}>
+                        Rp {Number(amt).toLocaleString('id-ID')}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={styles.tambahanLabel}>Catatan / Nama Pengirim (Opsional)</Text>
+                <TextInput
+                  style={styles.tambahanInput}
+                  value={topupNote}
+                  onChangeText={setTopupNote}
+                  placeholder="Cth: Transfer BCA a.n. Ahmad"
+                />
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={styles.tambahanLabel}>Foto Bukti Transfer</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity style={styles.uploadBtn} onPress={() => pickTransferProof(false)}>
+                    <Ionicons name="images-outline" size={16} color={COLORS.blue} />
+                    <Text style={styles.uploadBtnText}>Pilih Galeri</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.uploadBtn} onPress={() => pickTransferProof(true)}>
+                    <Ionicons name="camera-outline" size={16} color={COLORS.blue} />
+                    <Text style={styles.uploadBtnText}>Ambil Foto</Text>
+                  </TouchableOpacity>
+                </View>
+                {topupProofUri && (
+                  <Image source={{ uri: topupProofUri }} style={styles.proofPreview} resizeMode="cover" />
+                )}
+              </View>
+
+              <TouchableOpacity style={styles.ctaOrder} onPress={handleSubmitTopUp} disabled={topupSubmitting}>
+                {topupSubmitting ? (
+                  <ActivityIndicator color={COLORS.dark} />
+                ) : (
+                  <Text style={styles.ctaOrderText}>Kirim Bukti Top Up ke Admin</Text>
+                )}
+              </TouchableOpacity>
+
+              {topupHistory.length > 0 && (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  <Text style={styles.tambahanLabel}>Riwayat Pengajuan Top Up</Text>
+                  {topupHistory.map((req) => (
+                    <View key={req.id} style={styles.topupHistRow}>
+                      <View>
+                        <Text style={styles.topupHistAmt}>Rp {(req.amount || 0).toLocaleString('id-ID')}</Text>
+                        <Text style={styles.topupHistDate}>{(req.created_at || '').slice(0, 16).replace('T', ' ')}</Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.topupStatusBadge,
+                          req.status === 'approved'
+                            ? { backgroundColor: '#DCFCE7' }
+                            : req.status === 'rejected'
+                            ? { backgroundColor: '#FEE2E2' }
+                            : { backgroundColor: '#FEF3C7' },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.topupStatusText,
+                            req.status === 'approved'
+                              ? { color: '#15803D' }
+                              : req.status === 'rejected'
+                              ? { color: '#DC2626' }
+                              : { color: '#B45309' },
+                          ]}
+                        >
+                          {req.status === 'approved' ? 'Disetujui' : req.status === 'rejected' ? 'Ditolak' : 'Menunggu Admin'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
                 </View>
               )}
             </ScrollView>
@@ -660,4 +875,23 @@ const styles = StyleSheet.create({
   cancelBtnText: { color: COLORS.red, fontSize: 13, fontWeight: '800' },
   lockedNote: { backgroundColor: '#F1F5F9', borderRadius: 12, padding: 10, alignItems: 'center' },
   lockedNoteText: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
+  tambahanBox: { backgroundColor: '#F8FAFC', borderRadius: 14, padding: 10, borderWidth: 1, borderColor: COLORS.border, gap: 4 },
+  tambahanLabel: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
+  tambahanInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: '#FFF', paddingHorizontal: 12, height: 40, fontSize: 12, color: COLORS.dark },
+  chatDriverBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: COLORS.yellow, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+  chatDriverBtnText: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
+  topupInfoCard: { backgroundColor: COLORS.lightBlue, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#BFDBFE' },
+  topupInfoTitle: { fontSize: 12, fontWeight: '800', color: COLORS.darkBlue },
+  topupInfoSub: { fontSize: 11, color: COLORS.muted, marginTop: 3, lineHeight: 16 },
+  amtChip: { backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10 },
+  amtChipActive: { backgroundColor: COLORS.blue },
+  amtChipText: { fontSize: 11, fontWeight: '700', color: COLORS.dark },
+  uploadBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: COLORS.lightBlue, borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 12, paddingVertical: 10 },
+  uploadBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.blue },
+  proofPreview: { width: '100%', height: 150, borderRadius: 14, marginTop: 6, borderWidth: 1, borderColor: COLORS.border },
+  topupHistRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8FAFC', padding: 10, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border },
+  topupHistAmt: { fontSize: 12, fontWeight: '800', color: COLORS.dark },
+  topupHistDate: { fontSize: 10, color: COLORS.mutedLight, marginTop: 2 },
+  topupStatusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  topupStatusText: { fontSize: 10, fontWeight: '800' },
 });
