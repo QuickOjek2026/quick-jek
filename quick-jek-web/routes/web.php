@@ -28,6 +28,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/topups/{id}/approve', [AdminDashboardController::class, 'approveTopup'])->name('topups.approve');
     Route::post('/topups/{id}/reject', [AdminDashboardController::class, 'rejectTopup'])->name('topups.reject');
     Route::post('/topup-qr', [AdminDashboardController::class, 'updateTopupQr'])->name('topup.qr.update');
+    Route::post('/settings/order-timeout', [AdminDashboardController::class, 'updateOrderTimeout'])->name('settings.timeout');
     Route::post('/support-chat/{userId}/reply', [AdminDashboardController::class, 'replySupportChat'])->name('support.reply');
     Route::post('/map-points', [AdminDashboardController::class, 'storeMapPoint'])->name('mappoints.store');
     Route::delete('/map-points/{id}', [AdminDashboardController::class, 'deleteMapPoint'])->name('mappoints.delete');

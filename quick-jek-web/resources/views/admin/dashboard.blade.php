@@ -189,8 +189,20 @@
                                         <span class="text-[10px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-2 py-0.5 rounded-full">Menunggu ACC</span>
                                     </div>
                                     <h4 class="text-sm font-extrabold text-[#0F172A]">{{ $drv->name }}</h4>
-                                    <p class="text-xs font-semibold text-slate-600 mt-0.5">{{ $drv->role === 'driver' ? ($drv->vehicle_type . ' • ' . $drv->plate_number) : 'Akun Penumpang Quick Jek' }}</p>
+                                    <p class="text-xs font-semibold text-slate-600 mt-0.5">{{ $drv->role === 'driver' ? ($drv->vehicle_type . ' • Plat: ' . ($drv->plate_number ?: '-')) : 'Akun Penumpang Quick Jek' }}</p>
                                     <p class="text-[11px] text-slate-400 mt-1">{{ $drv->phone }} • {{ $drv->email }}</p>
+                                    @if($drv->role === 'driver' && ($drv->driver_photo || $drv->stnk_photo || $drv->sim_photo || $drv->ktp_photo))
+                                        <div class="grid grid-cols-4 gap-1.5 mt-2.5">
+                                            @foreach(['driver_photo' => 'Driver', 'stnk_photo' => 'STNK', 'sim_photo' => 'SIM', 'ktp_photo' => 'KTP'] as $field => $lbl)
+                                                @if($drv->$field)
+                                                    <button type="button" onclick="openProofModal(this.dataset.src)" data-src="{{ $drv->$field }}" class="text-center">
+                                                        <img src="{{ $drv->$field }}" alt="{{ $lbl }}" class="w-full h-12 object-cover rounded-lg border border-slate-200">
+                                                        <span class="block text-[9px] font-bold text-[#0057D9] mt-0.5">{{ $lbl }}</span>
+                                                    </button>
+                                                @endif
+                                            @endforeach
+                                        </div>
+                                    @endif
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 mt-4">
                                     <form method="POST" action="{{ route('admin.drivers.verify', $drv->id) }}">
@@ -241,6 +253,22 @@
                         Simpan Perubahan Tarif
                     </button>
                 </form>
+
+                <!-- Global Order Offer Timeout Setting -->
+                <div class="mt-6 pt-6 border-t border-slate-100">
+                    <h4 class="text-sm font-extrabold text-[#0F172A] mb-1">Pengaturan Global Waktu Order ke Driver</h4>
+                    <p class="text-xs text-slate-500 mb-3">Batas waktu driver menerima pesanan sebelum otomatis dialihkan ke driver terdekat berikutnya (saat ini: <b>{{ $orderOfferTimeoutMinutes }} menit</b>)</p>
+                    <form method="POST" action="{{ route('admin.settings.timeout') }}" class="flex flex-wrap items-center gap-3">
+                        @csrf
+                        <div class="flex items-center gap-2">
+                            <input type="number" name="minutes" min="1" max="60" value="{{ $orderOfferTimeoutMinutes }}" required class="w-24 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-extrabold text-center">
+                            <span class="text-xs font-bold text-slate-600">Menit</span>
+                        </div>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#FFC700] hover:bg-amber-400 text-[#0F172A] text-xs font-extrabold transition">
+                            Simpan Waktu Global
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <!-- ADMIN SECTION 3: TICKETS -->

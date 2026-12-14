@@ -50,6 +50,7 @@ class AdminDashboardController extends Controller
         $pendingTopupsCount = $topups->where('status', 'pending')->count();
         $topupQrImage = AppSetting::getValue('topup_qris_image');
         $topupQrLabel = AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek');
+        $orderOfferTimeoutMinutes = (int) AppSetting::getValue('order_offer_timeout_minutes', '5');
 
         return view('admin.dashboard', [
             'orders' => $orders,
@@ -66,6 +67,7 @@ class AdminDashboardController extends Controller
             'pendingTopupsCount' => $pendingTopupsCount,
             'topupQrImage' => $topupQrImage,
             'topupQrLabel' => $topupQrLabel,
+            'orderOfferTimeoutMinutes' => $orderOfferTimeoutMinutes,
         ]);
     }
 
@@ -99,6 +101,16 @@ class AdminDashboardController extends Controller
             }
         }
         return back()->with('success', 'Tarif dasar 3 layanan wilayah berhasil diperbarui!')->with('active_tab', 'tariffs');
+    }
+
+    public function updateOrderTimeout(Request $request)
+    {
+        $request->validate([
+            'minutes' => 'required|integer|min:1|max:60',
+        ]);
+        AppSetting::setValue('order_offer_timeout_minutes', (string) (int) $request->minutes);
+        return back()->with('success', "Waktu batas penerimaan order ke driver diatur secara global menjadi {$request->minutes} menit!")
+            ->with('active_tab', 'tariffs');
     }
 
     public function resolveTicket(int $id)

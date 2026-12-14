@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -57,6 +58,9 @@ function MainAdminApp() {
   const [ptCoords, setPtCoords] = useState('');
   const [ptDesc, setPtDesc] = useState('');
   const [ptSaving, setPtSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [timeoutMinutes, setTimeoutMinutes] = useState('5');
+  const [timeoutSaving, setTimeoutSaving] = useState(false);
 
   // Notification watermark refs
   const lastSeenRef = useRef({
@@ -83,6 +87,7 @@ function MainAdminApp() {
       const res = await AdminApi.overview(authToken);
       setData(res);
       if (res.qr_label && !qrLabel) setQrLabel(res.qr_label);
+      if (res.order_offer_timeout_minutes) setTimeoutMinutes(String(res.order_offer_timeout_minutes));
 
       const c = res.counters || {};
       const seen = lastSeenRef.current;
@@ -249,6 +254,24 @@ function MainAdminApp() {
     }
   };
 
+  const handleSaveTimeout = async () => {
+    const mins = parseInt(String(timeoutMinutes).replace(/\D/g, ''), 10);
+    if (!mins || mins < 1 || mins > 60) {
+      showToast('Masukkan waktu antara 1 hingga 60 menit.', 'warning');
+      return;
+    }
+    setTimeoutSaving(true);
+    try {
+      const res = await AdminApi.updateOrderTimeout(mins, session.token);
+      showToast(res.message || 'Waktu global berhasil disimpan!', 'success');
+      fetchOverview();
+    } catch (err) {
+      showToast(err.message || 'Gagal menyimpan waktu order.', 'warning');
+    } finally {
+      setTimeoutSaving(false);
+    }
+  };
+
   const activeThread = (data.support_threads || []).find((t) => t.user_id === activeThreadUserId);
 
   if (!session) {
@@ -320,8 +343,26 @@ function MainAdminApp() {
         </View>
       </LinearGradient>
 
-      {/* Main Content */}
-      <ScrollView style={styles.body} contentContainerStyle={{ padding: 16, paddingBottom: 100 + insets.bottom, gap: 12 }}>
+      {/* Main Content with Pull-to-Refresh */}
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={{ padding: 16, paddingBottom: 100 + insets.bottom, gap: 12 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            colors={[COLORS.blue]}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                await fetchOverview();
+                showToast('Data Admin diperbarui.', 'info');
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+          />
+        }
+      >
         {activeTab === 'acc' && (
           <>
             <Text style={styles.secTitle}>ACC Pendaftaran Akun ({(data.pending_users || []).length})</Text>
@@ -339,7 +380,24 @@ function MainAdminApp() {
                     </View>
                   </View>
                   <Text style={styles.cardSub}>{u.email} • {u.phone}</Text>
-                  {u.role === 'driver' && <Text style={styles.cardSub}>{u.vehicle_type} • {u.plate_number}</Text>}
+                  {u.role === 'driver' && <Text style={styles.cardSub}>{u.vehicle_type} • Plat: {u.plate_number || '-'}</Text>}
+                  {u.role === 'driver' && (u.driver_photo || u.stnk_photo || u.sim_photo || u.ktp_photo) && (
+                    <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
+                      {[
+                        { key: 'driver_photo', label: 'Driver' },
+                        { key: 'stnk_photo', label: 'STNK' },
+                        { key: 'sim_photo', label: 'SIM' },
+                        { key: 'ktp_photo', label: 'KTP' },
+                      ].map((d) =>
+                        u[d.key] ? (
+                          <TouchableOpacity key={d.key} onPress={() => setProofModalImg(u[d.key])} style={{ flex: 1, alignItems: 'center' }}>
+                            <Image source={{ uri: u[d.key] }} style={{ width: '100%', height: 48, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }} />
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.blue, marginTop: 2 }}>{d.label}</Text>
+                          </TouchableOpacity>
+                        ) : null
+                      )}
+                    </View>
+                  )}
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                     <TouchableOpacity style={styles.rejectBtn} onPress={() => handleVerifyUser(u.id, 'reject')}>
                       <Text style={styles.rejectBtnText}>Tolak</Text>
@@ -455,6 +513,24 @@ function MainAdminApp() {
 
         {activeTab === 'points' && (
           <>
+            {/* Global Order Offer Timeout Setting */}
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Pengaturan Global Waktu Order ke Driver</Text>
+              <Text style={styles.cardSub}>Batas waktu driver menerima pesanan sebelum otomatis dialihkan ke driver lain (1–60 menit).</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.input, { width: 84, textAlign: 'center', fontWeight: '800' }]}
+                  keyboardType="numeric"
+                  value={timeoutMinutes}
+                  onChangeText={setTimeoutMinutes}
+                />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>Menit</Text>
+                <TouchableOpacity style={[styles.primaryBtn, { flex: 1, marginTop: 0, paddingVertical: 11 }]} onPress={handleSaveTimeout} disabled={timeoutSaving}>
+                  {timeoutSaving ? <ActivityIndicator color={COLORS.dark} /> : <Text style={styles.primaryBtnText}>Simpan Waktu</Text>}
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Tambah Titik Poin Peta</Text>
               <Text style={styles.label}>Nama Titik Poin</Text>

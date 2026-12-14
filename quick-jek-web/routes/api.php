@@ -30,6 +30,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/admin/topups/{id}/approve', [QuickJekApiController::class, 'adminApproveTopup']);
     Route::post('/admin/topups/{id}/reject', [QuickJekApiController::class, 'adminRejectTopup']);
     Route::post('/admin/topup-qr', [QuickJekApiController::class, 'adminUpdateTopupQr']);
+    Route::post('/admin/order-timeout', [QuickJekApiController::class, 'adminUpdateOrderTimeout']);
     Route::post('/admin/support-chat/{userId}/reply', [QuickJekApiController::class, 'adminReplySupportChat']);
     Route::post('/admin/map-points', [QuickJekApiController::class, 'adminStoreMapPoint']);
     Route::delete('/admin/map-points/{id}', [QuickJekApiController::class, 'adminDeleteMapPoint']);

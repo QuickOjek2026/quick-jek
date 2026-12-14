@@ -76,7 +76,18 @@ function MainDriverApp() {
         }
       }
     }, 15000);
-    return () => clearInterval(id);
+    const handleManualRefresh = async () => {
+    if (!session?.token) return;
+    try {
+      const res = await DriverApi.incomingOrders(session.token);
+      setActiveOrder(res.active_order || null);
+      setOfferedOrder(res.offered_order || null);
+      await loadHistory(session.token);
+      showToast('Data berhasil diperbarui.', 'info');
+    } catch (_) {}
+  };
+
+  return () => clearInterval(id);
   }, [session, sessionExpiresAt, activeOrder]);
 
   // Send real GPS location to backend every 15 seconds while logged in & online
@@ -93,7 +104,18 @@ function MainDriverApp() {
     };
     sendLoc();
     const id = setInterval(sendLoc, 15000);
-    return () => clearInterval(id);
+    const handleManualRefresh = async () => {
+    if (!session?.token) return;
+    try {
+      const res = await DriverApi.incomingOrders(session.token);
+      setActiveOrder(res.active_order || null);
+      setOfferedOrder(res.offered_order || null);
+      await loadHistory(session.token);
+      showToast('Data berhasil diperbarui.', 'info');
+    } catch (_) {}
+  };
+
+  return () => clearInterval(id);
   }, [session?.token, isOnline]);
 
   // Poll sequential incoming orders & active order status every 5 seconds
@@ -120,7 +142,18 @@ function MainDriverApp() {
     };
     poll();
     const id = setInterval(poll, 5000);
-    return () => clearInterval(id);
+    const handleManualRefresh = async () => {
+    if (!session?.token) return;
+    try {
+      const res = await DriverApi.incomingOrders(session.token);
+      setActiveOrder(res.active_order || null);
+      setOfferedOrder(res.offered_order || null);
+      await loadHistory(session.token);
+      showToast('Data berhasil diperbarui.', 'info');
+    } catch (_) {}
+  };
+
+  return () => clearInterval(id);
   }, [session?.token, isOnline]);
 
   const loadHistory = async (tkn) => {
@@ -207,12 +240,23 @@ function MainDriverApp() {
       const res = await DriverApi.updateOrderStatus(orderId, nextStatus, session.token);
       if (nextStatus === 'completed') {
         const completedFare = activeOrder?.fare || 0;
-        setTodayIncome((prev) => prev + completedFare);
-        setWallet((prev) => prev + completedFare);
+        const comm = res.commission_deducted || 0;
+        if (typeof res.driver_today_income === 'number') {
+          setTodayIncome(res.driver_today_income);
+        } else {
+          setTodayIncome((prev) => prev + Math.max(0, completedFare - comm));
+        }
+        if (typeof res.driver_wallet_balance === 'number') {
+          setWallet(res.driver_wallet_balance);
+        }
         setTrips((prev) => prev + 1);
         setActiveOrder(null);
         loadHistory(session.token);
-        showToast(`Pengantaran selesai! +Rp ${completedFare.toLocaleString('id-ID')}`, 'success');
+        const msg =
+          activeOrder?.payment_method === 'Tunai'
+            ? `Order Tunai selesai! Komisi Rp ${comm.toLocaleString('id-ID')} dipotong dari saldo.`
+            : `Pengantaran selesai! Pendapatan bersih masuk dompet.`;
+        showToast(msg, 'success');
 
         // Execute deferred 3-hour logout immediately after active order completes!
         if (pendingAutoLogout || res.must_logout || (sessionExpiresAt && Date.now() >= sessionExpiresAt)) {
@@ -241,6 +285,17 @@ function MainDriverApp() {
     } catch (err) {
       showToast(err.message || 'Gagal menarik saldo.', 'warning');
     }
+  };
+
+  const handleManualRefresh = async () => {
+    if (!session?.token) return;
+    try {
+      const res = await DriverApi.incomingOrders(session.token);
+      setActiveOrder(res.active_order || null);
+      setOfferedOrder(res.offered_order || null);
+      await loadHistory(session.token);
+      showToast('Data berhasil diperbarui.', 'info');
+    } catch (_) {}
   };
 
   return (
@@ -305,6 +360,7 @@ function MainDriverApp() {
               onRejectOrder={handleRejectOrder}
               onVerifyBarcode={handleVerifyBarcode}
               onAdvanceStatus={handleAdvanceStatus}
+              onRefresh={handleManualRefresh}
               showToast={showToast}
             />
           )}

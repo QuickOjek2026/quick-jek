@@ -64,12 +64,26 @@ class QuickJekApiController extends Controller
         return null;
     }
 
+    private function getOrderOfferTimeoutMinutes(): int
+    {
+        $val = (int) AppSetting::getValue('order_offer_timeout_minutes', '5');
+        return max(1, min(60, $val > 0 ? $val : 5));
+    }
+
+    private function calculateOrderCommission(Order $order): int
+    {
+        $setting = ServiceSetting::where('service_key', $order->service_type)->first();
+        $percent = $setting?->commission_percent ?? ($order->service_type === 'mobil' ? 20 : 15);
+        return (int) round(($order->fare ?? 0) * ($percent / 100));
+    }
+
     /**
      * Dispatch Algorithm:
      * 1. Prioritize online, approved, active, idle drivers.
-     * 2. For Ojek Motor / Ojek Mobil: nearest driver to passenger pickup location.
-     * 3. For Paket & Makanan: nearest driver to package/food pickup location.
-     * 4. Sequential offer with 5-minute timeout rotation to next driver.
+     * 2. If payment_method === 'Tunai' (Cash), only drivers with wallet_balance >= required commission are eligible.
+     * 3. For Ojek Motor / Ojek Mobil: nearest driver to passenger pickup location.
+     * 4. For Paket & Makanan: nearest driver to package/food pickup location.
+     * 5. Sequential offer with Admin-configured global timeout rotation to next driver.
      */
     private function assignNextDriver(Order $order): void
     {
@@ -83,11 +97,18 @@ class QuickJekApiController extends Controller
             ->pluck('driver_id')
             ->all();
 
+        $isCash = strcasecmp((string) $order->payment_method, 'Tunai') === 0;
+        $requiredCommission = $isCash ? $this->calculateOrderCommission($order) : 0;
+
         $candidatesQuery = User::where('role', 'driver')
             ->where('is_active', true)
             ->where('driver_status', 'approved')
             ->where('is_online', true)
             ->whereNotIn('id', array_merge($rejected, $busyDriverIds));
+
+        if ($isCash && $requiredCommission > 0) {
+            $candidatesQuery->where('wallet_balance', '>=', $requiredCommission);
+        }
 
         if ($order->service_type === 'mobil') {
             $candidatesQuery->where('vehicle_type', 'like', '%Mobil%');
@@ -103,12 +124,15 @@ class QuickJekApiController extends Controller
         // If all online drivers already skipped/timed out, reset cycle so order stays dispatchable
         if ($candidates->isEmpty() && ! empty($rejected)) {
             $order->rejected_driver_ids = [];
-            $candidates = User::where('role', 'driver')
+            $resetQuery = User::where('role', 'driver')
                 ->where('is_active', true)
                 ->where('driver_status', 'approved')
                 ->where('is_online', true)
-                ->whereNotIn('id', $busyDriverIds)
-                ->get();
+                ->whereNotIn('id', $busyDriverIds);
+            if ($isCash && $requiredCommission > 0) {
+                $resetQuery->where('wallet_balance', '>=', $requiredCommission);
+            }
+            $candidates = $resetQuery->get();
         }
 
         if ($candidates->isEmpty()) {
@@ -129,7 +153,7 @@ class QuickJekApiController extends Controller
 
         $bestDriver = $ranked->first();
         $order->offered_driver_id = $bestDriver->id;
-        $order->offer_expires_at = now()->addMinutes(5);
+        $order->offer_expires_at = now()->addMinutes($this->getOrderOfferTimeoutMinutes());
         $order->save();
     }
 
@@ -232,7 +256,11 @@ class QuickJekApiController extends Controller
             'is_online' => false,
             'bank_name' => $request->role === 'driver' ? 'BCA' : null,
             'bank_account_holder' => $request->role === 'driver' ? $request->name : null,
-            'documents_summary' => $request->role === 'driver' ? 'KTP • SIM • STNK' : 'Akun Penumpang Baru',
+            'documents_summary' => $request->role === 'driver' ? 'Foto Driver • KTP • SIM • STNK' : 'Akun Penumpang Baru',
+            'driver_photo' => $request->input('driver_photo'),
+            'stnk_photo' => $request->input('stnk_photo'),
+            'sim_photo' => $request->input('sim_photo'),
+            'ktp_photo' => $request->input('ktp_photo'),
         ]);
 
         return response()->json([
@@ -318,6 +346,7 @@ class QuickJekApiController extends Controller
         return response()->json([
             'services' => ServiceSetting::all(),
             'promos' => Promo::where('is_active', true)->latest()->get(),
+            'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
         ]);
     }
 
@@ -517,11 +546,25 @@ class QuickJekApiController extends Controller
         $order->save();
 
         $mustLogout = false;
+        $commissionDeducted = 0;
         if ($status === 'completed' && $order->driver_id) {
             $driver = User::find($order->driver_id);
             if ($driver) {
-                $driver->today_income += $order->fare;
-                $driver->wallet_balance += $order->fare;
+                $commission = $this->calculateOrderCommission($order);
+                $netIncome = max(0, $order->fare - $commission);
+                $isCash = strcasecmp((string) $order->payment_method, 'Tunai') === 0;
+
+                if ($isCash) {
+                    // Cash payment: passenger wallet NOT deducted; driver collects cash & driver wallet deducted by commission
+                    $driver->wallet_balance -= $commission;
+                    $driver->today_income += $netIncome;
+                    $commissionDeducted = $commission;
+                } else {
+                    // QuickPay: passenger wallet deducted on create; driver receives net fare after commission
+                    $driver->wallet_balance += $netIncome;
+                    $driver->today_income += $netIncome;
+                    $commissionDeducted = $commission;
+                }
                 $driver->today_trips += 1;
 
                 // Enforce deferred 3-hour session logout once active order completes
@@ -537,6 +580,9 @@ class QuickJekApiController extends Controller
         return response()->json([
             'order' => $order,
             'must_logout' => $mustLogout,
+            'commission_deducted' => $commissionDeducted,
+            'driver_wallet_balance' => isset($driver) && $driver ? $driver->wallet_balance : null,
+            'driver_today_income' => isset($driver) && $driver ? $driver->today_income : null,
         ]);
     }
 
@@ -665,6 +711,15 @@ class QuickJekApiController extends Controller
         $order = Order::findOrFail($id);
         if ($order->status !== 'searching') {
             return response()->json(['message' => 'Pesanan sudah tidak tersedia atau dibatalkan penumpang.'], 422);
+        }
+
+        if (strcasecmp((string) $order->payment_method, 'Tunai') === 0) {
+            $reqCommission = $this->calculateOrderCommission($order);
+            if ($driver->wallet_balance < $reqCommission) {
+                return response()->json([
+                    'message' => 'Saldo dompet Anda tidak mencukupi untuk komisi pesanan Tunai ini (butuh minimal Rp ' . number_format($reqCommission, 0, ',', '.') . ').',
+                ], 422);
+            }
         }
 
         $order->driver_id = $driver->id;
@@ -921,7 +976,7 @@ class QuickJekApiController extends Controller
         $pendingUsers = User::whereIn('role', ['customer', 'driver'])
             ->where('driver_status', 'pending')
             ->latest()
-            ->get(['id', 'name', 'email', 'phone', 'role', 'vehicle_type', 'plate_number', 'created_at']);
+            ->get(['id', 'name', 'email', 'phone', 'role', 'vehicle_type', 'plate_number', 'driver_photo', 'stnk_photo', 'sim_photo', 'ktp_photo', 'created_at']);
 
         $topups = TopupRequest::latest()->limit(30)->get();
         $mapPoints = MapPoint::latest()->get();
@@ -961,6 +1016,7 @@ class QuickJekApiController extends Controller
             'support_threads' => $supportThreads,
             'qr_image' => AppSetting::getValue('topup_qris_image'),
             'qr_label' => AppSetting::getValue('topup_qris_label', 'QRIS Resmi Quick Jek'),
+            'order_offer_timeout_minutes' => $this->getOrderOfferTimeoutMinutes(),
             'counters' => [
                 'pending_users_count' => $pendingUsers->count(),
                 'latest_pending_user_id' => $pendingUsers->max('id') ?? 0,
@@ -1112,5 +1168,20 @@ class QuickJekApiController extends Controller
         $point = MapPoint::findOrFail($id);
         $point->delete();
         return response()->json(['message' => 'Titik poin berhasil dihapus.']);
+    }
+
+    public function adminUpdateOrderTimeout(Request $request)
+    {
+        if (! $this->resolveAdmin($request)) {
+            return response()->json(['message' => 'Unauthorized Admin'], 401);
+        }
+        $request->validate([
+            'minutes' => 'required|integer|min:1|max:60',
+        ]);
+        AppSetting::setValue('order_offer_timeout_minutes', (string) (int) $request->minutes);
+        return response()->json([
+            'message' => "Waktu batas terima orderan driver diubah menjadi {$request->minutes} menit.",
+            'order_offer_timeout_minutes' => (int) $request->minutes,
+        ]);
     }
 }

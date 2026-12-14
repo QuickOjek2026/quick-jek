@@ -35,6 +35,8 @@ export const AdminApi = {
     request(`/admin/topups/${id}/reject`, { method: 'POST' }, token),
   updateTopupQr: (payload, token) =>
     request('/admin/topup-qr', { method: 'POST', body: JSON.stringify(payload) }, token),
+  updateOrderTimeout: (minutes, token) =>
+    request('/admin/order-timeout', { method: 'POST', body: JSON.stringify({ minutes }) }, token),
   replySupportChat: (userId, message, token) =>
     request(`/admin/support-chat/${userId}/reply`, { method: 'POST', body: JSON.stringify({ message }) }, token),
   storeMapPoint: (payload, token) =>

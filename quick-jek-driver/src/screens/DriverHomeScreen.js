@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -30,9 +31,11 @@ export default function DriverHomeScreen({
   onRejectOrder,
   onVerifyBarcode,
   onAdvanceStatus,
+  onRefresh,
   showToast,
 }) {
   const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
   const [countdownSec, setCountdownSec] = useState(300);
   const [scannerVisible, setScannerVisible] = useState(false);
   const [manualBarcode, setManualBarcode] = useState('');
@@ -128,6 +131,16 @@ export default function DriverHomeScreen({
         style={styles.root}
         contentContainerStyle={[styles.content, { paddingBottom: 105 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            colors={[COLORS.blue]}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try { if (onRefresh) await onRefresh(); } finally { setRefreshing(false); }
+            }}
+          />
+        }
       >
         {pendingAutoLogout && (
           <View style={styles.logoutWarnBanner}>

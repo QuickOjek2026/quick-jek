@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
@@ -37,6 +38,7 @@ export default function HomeScreen({
   showToast,
 }) {
   const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [step, setStep] = useState('form'); // 'form' | 'tracking'
   const [selectedService, setSelectedService] = useState('motor');
@@ -290,6 +292,21 @@ export default function HomeScreen({
       <ScrollView
         contentContainerStyle={{ paddingBottom: 100 + insets.bottom }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            colors={[COLORS.blue]}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                if (onOrderUpdated) await onOrderUpdated();
+                showToast('Data berhasil diperbarui.', 'info');
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+          />
+        }
       >
         {/* Top Blue Gradient Header */}
         <LinearGradient colors={[COLORS.blue, COLORS.brightBlue]} style={styles.header}>

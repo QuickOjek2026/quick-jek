@@ -36,6 +36,10 @@ class User extends Authenticatable
         'bank_account_number',
         'bank_account_holder',
         'documents_summary',
+        'driver_photo',
+        'stnk_photo',
+        'sim_photo',
+        'ktp_photo',
         'current_lat',
         'current_lng',
     ];
