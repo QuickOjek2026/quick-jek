@@ -14,12 +14,12 @@ class AdminDashboardController extends Controller
     {
         $orders = Order::latest()->get();
         $pendingDrivers = User::where('role', 'driver')->where('driver_status', 'pending')->get();
-        $onlineDrivers = User::where('role', 'driver')->where('driver_status', 'approved')->get();
+        $onlineDrivers = User::where('role', 'driver')->where('driver_status', 'approved')->where('is_online', true)->get();
         $services = ServiceSetting::all();
         $tickets = SupportTicket::latest()->get();
 
-        $activeOrdersCount = 144 + $orders->whereIn('status', ['searching', 'accepted', 'arrived_pickup', 'in_progress'])->count();
-        $completedOrdersCount = 3889 + $orders->where('status', 'completed')->count();
+        $activeOrdersCount = $orders->whereIn('status', ['searching', 'accepted', 'arrived_pickup', 'in_progress'])->count();
+        $completedOrdersCount = $orders->where('status', 'completed')->count();
         $openTicketsCount = $tickets->where('status', 'open')->count();
 
         return view('admin.dashboard', [
@@ -31,7 +31,6 @@ class AdminDashboardController extends Controller
             'activeOrdersCount' => $activeOrdersCount,
             'completedOrdersCount' => $completedOrdersCount,
             'openTicketsCount' => $openTicketsCount,
-            'googleMapsApiKey' => env('GOOGLE_MAPS_API_KEY'),
         ]);
     }
 
@@ -42,7 +41,6 @@ class AdminDashboardController extends Controller
 
         if ($action === 'approve') {
             $driver->driver_status = 'approved';
-            $driver->is_online = true;
             $driver->save();
             return back()->with('success', "Mitra {$driver->name} disetujui & akun diaktifkan!");
         }
@@ -72,6 +70,6 @@ class AdminDashboardController extends Controller
         $ticket->status = 'resolved';
         $ticket->save();
 
-        return back()->with('success', "Tiket #{$ticket->ticket_code} ditandai selesai & refund diproses.");
+        return back()->with('success', "Tiket #{$ticket->ticket_code} ditandai selesai.");
     }
 }

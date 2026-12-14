@@ -13,6 +13,9 @@ class Order extends Model
         'customer_id',
         'customer_name',
         'driver_id',
+        'offered_driver_id',
+        'offer_expires_at',
+        'rejected_driver_ids',
         'driver_name',
         'pickup_address',
         'dropoff_address',
@@ -23,8 +26,13 @@ class Order extends Model
         'distance_km',
         'fare',
         'payment_method',
+        'promo_code',
+        'discount_amount',
         'item_note',
         'status',
+        'pickup_barcode_required',
+        'pickup_barcode',
+        'pickup_barcode_verified',
     ];
 
     protected function casts(): array
@@ -36,6 +44,11 @@ class Order extends Model
             'dropoff_lng' => 'float',
             'distance_km' => 'float',
             'fare' => 'integer',
+            'discount_amount' => 'integer',
+            'offer_expires_at' => 'datetime',
+            'rejected_driver_ids' => 'array',
+            'pickup_barcode_required' => 'boolean',
+            'pickup_barcode_verified' => 'boolean',
         ];
     }
 

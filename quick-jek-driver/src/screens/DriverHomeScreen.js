@@ -1,411 +1,373 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../config';
-import GoogleMapNavigation from '../components/GoogleMapNavigation';
-
-const SAMPLE_ORDERS = [
-  {
-    id: 'ORD-951',
-    service: 'Ojek Motor',
-    badgeBg: COLORS.lightBlue,
-    badgeColor: COLORS.blue,
-    distance: '3.8 km • QuickPay',
-    fare: 16500,
-    pickup: 'Mall Grand Indonesia (Lobby Timur)',
-    dropoff: 'Stasiun MRT Blok M BCA',
-    customer: 'Nadia Kusuma',
-    note: '',
-  },
-  {
-    id: 'ORD-952',
-    service: 'Paket & Makanan (Kirim Paket)',
-    badgeBg: '#FEF3C7',
-    badgeColor: '#92400E',
-    distance: '5.1 km • QuickPay',
-    fare: 21000,
-    pickup: 'Toko Kue Clairmont Kelapa Gading',
-    dropoff: 'Apartemen Green Pramuka Tower F',
-    customer: 'Farhan Syahputra',
-    note: 'Kue ulang tahun, mohon bawa hati-hati ya pak.',
-  },
-  {
-    id: 'ORD-953',
-    service: 'Ojek Mobil',
-    badgeBg: '#DBEAFE',
-    badgeColor: COLORS.darkBlue,
-    distance: '6.4 km • Tunai',
-    fare: 34000,
-    pickup: 'Bandara Halim Perdanakusuma',
-    dropoff: 'Hotel Mulia Senayan',
-    customer: 'Clara Wijaya',
-    note: '',
-  },
-];
+import DriverMap from '../components/DriverMap';
 
 export default function DriverHomeScreen({
   isOnline,
+  driverStatus,
+  offeredOrder,
+  activeOrder,
+  pendingAutoLogout,
   trips,
   onToggleOnline,
-  onTripCompleted,
-  showToast,
+  onAcceptOrder,
+  onRejectOrder,
+  onVerifyBarcode,
+  onAdvanceStatus,
 }) {
-  const [orderIdx, setOrderIdx] = useState(0);
-  const [tripStep, setTripStep] = useState(0); // 0 = incoming, 1 = heading pickup, 2 = heading dropoff
+  const insets = useSafeAreaInsets();
+  const [countdownSec, setCountdownSec] = useState(300);
+  const [scannerVisible, setScannerVisible] = useState(false);
+  const [manualBarcode, setManualBarcode] = useState('');
+  const [camPermission, requestCamPermission] = useCameraPermissions();
 
-  const currentOrder = SAMPLE_ORDERS[orderIdx];
+  // Live 5-minute countdown for sequential offered order
+  useEffect(() => {
+    if (!offeredOrder?.offer_expires_at) return;
+    const tick = () => {
+      const remain = Math.max(0, Math.floor((new Date(offeredOrder.offer_expires_at).getTime() - Date.now()) / 1000));
+      setCountdownSec(remain);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [offeredOrder?.id, offeredOrder?.offer_expires_at]);
+
+  const mins = Math.floor(countdownSec / 60);
+  const secs = String(countdownSec % 60).padStart(2, '0');
   const incentivePct = Math.min(100, Math.round((trips / 12) * 100));
 
-  const cycleOrder = () => {
-    setOrderIdx((prev) => (prev + 1) % SAMPLE_ORDERS.length);
+  const handleOpenScanner = async () => {
+    if (!camPermission?.granted) {
+      await requestCamPermission();
+    }
+    setManualBarcode('');
+    setScannerVisible(true);
   };
 
-  const rejectOrder = () => {
-    showToast('Order dilewati. Mencari order berikutnya...', 'info');
-    cycleOrder();
-  };
-
-  const acceptOrder = () => {
-    setTripStep(1);
-    showToast('Order diterima! Segera menuju titik jemput.', 'success');
-  };
-
-  const advanceTripStep = () => {
-    if (tripStep === 1) {
-      setTripStep(2);
-      showToast('Penumpang/Paket sudah dijemput. Hati-hati di jalan!', 'info');
-    } else {
-      setTripStep(0);
-      onTripCompleted(currentOrder);
-      cycleOrder();
-      showToast(
-        `Trip selesai! +Rp ${currentOrder.fare.toLocaleString('id-ID')} masuk ke dompet.`,
-        'success'
-      );
+  const handleBarcodeSubmit = async (code) => {
+    if (!activeOrder || !code) return;
+    const ok = await onVerifyBarcode(activeOrder.id, code);
+    if (ok) {
+      setScannerVisible(false);
     }
   };
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {!isOnline ? (
-        /* STATE A: OFFLINE VIEW */
-        <View style={styles.offlineBox}>
-          <View style={styles.offlineIcon}>
-            <Ionicons name="power" size={38} color={COLORS.muted} />
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={[styles.content, { paddingBottom: 105 + insets.bottom }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {pendingAutoLogout && (
+          <View style={styles.logoutWarnBanner}>
+            <Ionicons name="time-outline" size={16} color={COLORS.dark} />
+            <Text style={styles.logoutWarnText}>
+              Sesi 3 jam habis — Anda akan otomatis logout setelah pesanan aktif selesai.
+            </Text>
           </View>
-          <Text style={styles.offlineTitle}>Status Anda Sedang OFFLINE</Text>
-          <Text style={styles.offlineDesc}>
-            Aktifkan tombol ONLINE di kanan atas untuk mulai menerima orderan Ojek Motor, Mobil, maupun Kirim Paket & Makanan.
-          </Text>
-          <TouchableOpacity style={styles.goOnlineBtn} onPress={onToggleOnline}>
-            <Text style={styles.goOnlineBtnText}>Mulai Terima Orderan</Text>
-          </TouchableOpacity>
-        </View>
-      ) : tripStep === 0 ? (
-        /* STATE B: ONLINE - INCOMING ORDER CARD */
-        <View style={{ gap: 10 }}>
-          <View style={styles.incomingHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={styles.pulseDot} />
-              <Text style={styles.incomingLabel}>Orderan Baru Masuk!</Text>
+        )}
+
+        {driverStatus !== 'approved' ? (
+          <View style={styles.offlineBox}>
+            <View style={styles.offlineIcon}>
+              <Ionicons name="hourglass-outline" size={38} color={COLORS.blue} />
             </View>
-            <TouchableOpacity onPress={cycleOrder} style={styles.cycleBtn}>
-              <Ionicons name="refresh" size={13} color={COLORS.blue} />
-              <Text style={styles.cycleText}>Simulasi Order Lain</Text>
-            </TouchableOpacity>
+            <Text style={styles.offlineTitle}>Menunggu Verifikasi Admin</Text>
+            <Text style={styles.offlineDesc}>
+              Pendaftaran mitra Anda sedang ditinjau oleh Admin Operasional. Setelah disetujui, Anda dapat mengaktifkan status ONLINE.
+            </Text>
           </View>
-
-          <View style={styles.orderCard}>
-            <View style={styles.orderTopRow}>
-              <View style={[styles.serviceBadge, { backgroundColor: currentOrder.badgeBg }]}>
-                <Text style={[styles.serviceBadgeText, { color: currentOrder.badgeColor }]}>
-                  {currentOrder.service}
-                </Text>
-              </View>
-              <Text style={styles.distText}>{currentOrder.distance}</Text>
-            </View>
-
-            <View style={styles.fareHighlight}>
+        ) : activeOrder ? (
+          /* ACTIVE ORDER NAVIGATION & BARCODE VERIFICATION */
+          <View style={{ gap: 12 }}>
+            <View style={styles.activeBanner}>
               <View>
-                <Text style={styles.fareCaption}>ONGKOS BERSIH MITRA</Text>
-                <Text style={styles.fareValue}>
-                  Rp {currentOrder.fare.toLocaleString('id-ID')}
+                <Text style={styles.activeOverline}>PESANAN AKTIF #{activeOrder.order_code}</Text>
+                <Text style={styles.activeStepTitle}>
+                  {activeOrder.status === 'accepted'
+                    ? '1. Menuju Titik Jemput'
+                    : activeOrder.status === 'arrived_pickup'
+                    ? '2. Di Titik Jemput'
+                    : '3. Mengantar ke Tujuan'}
                 </Text>
               </View>
-              <View style={styles.bonusBadge}>
-                <Text style={styles.bonusBadgeText}>+15 Poin Bonus</Text>
+              <View style={styles.navIconBox}>
+                <Ionicons name="navigate" size={20} color={COLORS.dark} />
               </View>
             </View>
 
-            <View style={{ gap: 10, marginBottom: 14 }}>
-              <View style={styles.routeItem}>
-                <View style={[styles.dot, { backgroundColor: COLORS.blue }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.routeCap}>JEMPUT DI</Text>
-                  <Text style={styles.routeVal}>{currentOrder.pickup}</Text>
-                </View>
-              </View>
-              <View style={styles.routeItem}>
-                <View style={[styles.dot, { backgroundColor: COLORS.yellow, borderWidth: 1, borderColor: COLORS.darkBlue }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.routeCap}>ANTAR KE</Text>
-                  <Text style={styles.routeVal}>{currentOrder.dropoff}</Text>
-                </View>
-              </View>
-              {!!currentOrder.note && (
-                <View style={styles.noteBox}>
-                  <Text style={styles.noteText}>
-                    <Text style={{ fontWeight: '800' }}>Catatan: </Text>
-                    {currentOrder.note}
+            <DriverMap
+              origin={{ latitude: activeOrder.pickup_lat, longitude: activeOrder.pickup_lng }}
+              destination={{ latitude: activeOrder.dropoff_lat, longitude: activeOrder.dropoff_lng }}
+              height={190}
+            />
+
+            <View style={styles.custCard}>
+              <Text style={styles.routeCap}>PELANGGAN</Text>
+              <Text style={styles.custName}>{activeOrder.customer_name}</Text>
+              <Text style={styles.custMeta}>Jemput: {activeOrder.pickup_address}</Text>
+              <Text style={styles.custMeta}>Tujuan: {activeOrder.dropoff_address}</Text>
+              <Text style={styles.custMeta}>
+                Tarif: <Text style={{ fontWeight: '800', color: COLORS.blue }}>Rp {(activeOrder.fare || 0).toLocaleString('id-ID')}</Text> ({activeOrder.payment_method})
+              </Text>
+              {activeOrder.pickup_barcode_required && (
+                <View style={styles.bioTag}>
+                  <Ionicons name="barcode-outline" size={14} color={COLORS.blue} />
+                  <Text style={styles.bioTagText}>
+                    {activeOrder.pickup_barcode_verified
+                      ? 'Barcode Penumpang Terverifikasi ✓'
+                      : 'Wajib Scan/Verifikasi Barcode Penumpang'}
                   </Text>
                 </View>
               )}
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TouchableOpacity style={styles.rejectBtn} onPress={rejectOrder}>
-                <Text style={styles.rejectBtnText}>Tolak</Text>
+            {activeOrder.status === 'accepted' && (
+              <TouchableOpacity
+                style={styles.advanceBtn}
+                onPress={() => onAdvanceStatus(activeOrder.id, 'arrived_pickup')}
+              >
+                <Text style={styles.advanceBtnText}>Sudah Sampai di Titik Jemput</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.acceptBtn} onPress={acceptOrder}>
-                <Ionicons name="checkmark-circle" size={18} color={COLORS.dark} />
-                <Text style={styles.acceptBtnText}>Terima Order</Text>
+            )}
+
+            {activeOrder.status === 'arrived_pickup' && (
+              activeOrder.pickup_barcode_required && !activeOrder.pickup_barcode_verified ? (
+                <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
+                  <Ionicons name="qr-code-outline" size={18} color={COLORS.dark} />
+                  <Text style={styles.scanBtnText}>Scan / Verifikasi Barcode Penumpang</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.advanceBtn}
+                  onPress={() => onAdvanceStatus(activeOrder.id, 'in_progress')}
+                >
+                  <Text style={styles.advanceBtnText}>Mulai Pengantaran</Text>
+                </TouchableOpacity>
+              )
+            )}
+
+            {activeOrder.status === 'in_progress' && (
+              <TouchableOpacity
+                style={[styles.advanceBtn, { backgroundColor: COLORS.yellow }]}
+                onPress={() => onAdvanceStatus(activeOrder.id, 'completed')}
+              >
+                <Text style={[styles.advanceBtnText, { color: COLORS.dark }]}>Selesaikan Pengantaran</Text>
               </TouchableOpacity>
-            </View>
+            )}
           </View>
-        </View>
-      ) : (
-        /* STATE C: ACTIVE TRIP NAVIGATION WITH GOOGLE MAPS */
-        <View style={{ gap: 12 }}>
-          <View style={styles.activeBanner}>
-            <View>
-              <Text style={styles.activeOverline}>STATUS PERJALANAN AKTIF</Text>
-              <Text style={styles.activeStepTitle}>
-                {tripStep === 1 ? '1. Menuju Titik Jemput' : '2. Mengantar ke Tujuan'}
-              </Text>
+        ) : !isOnline ? (
+          /* OFFLINE STATE */
+          <View style={styles.offlineBox}>
+            <View style={styles.offlineIcon}>
+              <Ionicons name="power" size={38} color={COLORS.muted} />
             </View>
-            <View style={styles.navIconBox}>
-              <Ionicons name="navigate" size={20} color={COLORS.dark} />
-            </View>
-          </View>
-
-          <GoogleMapNavigation height={180} />
-
-          <View style={styles.custCard}>
-            <View style={styles.custTop}>
-              <View>
-                <Text style={styles.routeCap}>PELANGGAN</Text>
-                <Text style={styles.custName}>{currentOrder.customer}</Text>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <TouchableOpacity
-                  style={styles.iconCircle}
-                  onPress={() => showToast('Chat terkirim ke pelanggan', 'info')}
-                >
-                  <Ionicons name="chatbubble-outline" size={16} color={COLORS.blue} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.iconCircle}
-                  onPress={() => showToast('Menghubungi pelanggan...', 'info')}
-                >
-                  <Ionicons name="call-outline" size={16} color={COLORS.blue} />
-                </TouchableOpacity>
-              </View>
-            </View>
-            <View style={{ paddingTop: 10, gap: 4 }}>
-              <Text style={styles.custMeta}>
-                Tujuan: <Text style={{ fontWeight: '800', color: COLORS.dark }}>{currentOrder.dropoff}</Text>
-              </Text>
-              <Text style={styles.custMeta}>
-                Tagihan:{' '}
-                <Text style={{ fontWeight: '800', color: COLORS.blue }}>
-                  Rp {currentOrder.fare.toLocaleString('id-ID')}
-                </Text>
-              </Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={[
-              styles.advanceBtn,
-              tripStep === 2 && { backgroundColor: COLORS.yellow },
-            ]}
-            onPress={advanceTripStep}
-          >
-            <Text
-              style={[
-                styles.advanceBtnText,
-                tripStep === 2 && { color: COLORS.dark },
-              ]}
-            >
-              {tripStep === 1 ? 'Sudah Sampai di Titik Jemput' : 'Selesaikan Pengantaran'}
+            <Text style={styles.offlineTitle}>Status Anda Sedang OFFLINE</Text>
+            <Text style={styles.offlineDesc}>
+              Aktifkan tombol ONLINE di kanan atas untuk mulai menerima orderan terdekat secara otomatis.
             </Text>
-          </TouchableOpacity>
-        </View>
-      )}
+            <TouchableOpacity style={styles.goOnlineBtn} onPress={onToggleOnline}>
+              <Text style={styles.goOnlineBtnText}>Mulai Terima Orderan</Text>
+            </TouchableOpacity>
+          </View>
+        ) : offeredOrder ? (
+          /* SEQUENTIAL OFFERED ORDER WITH 5-MINUTE COUNTDOWN */
+          <View style={{ gap: 10 }}>
+            <View style={styles.incomingHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={styles.pulseDot} />
+                <Text style={styles.incomingLabel}>Orderan Baru Masuk!</Text>
+              </View>
+              <View style={styles.timerBadge}>
+                <Ionicons name="timer-outline" size={13} color={COLORS.dark} />
+                <Text style={styles.timerText}>Batas {mins}:{secs}</Text>
+              </View>
+            </View>
 
-      {/* Daily Incentive Progress Bar */}
-      <View style={styles.incentiveCard}>
-        <View style={styles.incTop}>
-          <Text style={styles.incTitle}>Bonus Insentif Harian</Text>
-          <Text style={styles.incCount}>{trips} / 12 Trip</Text>
+            <View style={styles.orderCard}>
+              <View style={styles.orderTopRow}>
+                <View style={styles.serviceBadge}>
+                  <Text style={styles.serviceBadgeText}>
+                    {offeredOrder.service_type === 'motor' ? 'Ojek Motor' : offeredOrder.service_type === 'mobil' ? 'Ojek Mobil' : `Paket & Makanan`}
+                  </Text>
+                </View>
+                <Text style={styles.distText}>{offeredOrder.distance_km} km • {offeredOrder.payment_method}</Text>
+              </View>
+
+              <View style={styles.fareHighlight}>
+                <View>
+                  <Text style={styles.fareCaption}>ONGKOS PESANAN</Text>
+                  <Text style={styles.fareValue}>Rp {(offeredOrder.fare || 0).toLocaleString('id-ID')}</Text>
+                </View>
+                <Text style={styles.custSmall}>{offeredOrder.customer_name}</Text>
+              </View>
+
+              <View style={{ gap: 8, marginBottom: 14 }}>
+                <Text style={styles.routeCap}>JEMPUT: <Text style={styles.routeVal}>{offeredOrder.pickup_address}</Text></Text>
+                <Text style={styles.routeCap}>ANTAR: <Text style={styles.routeVal}>{offeredOrder.dropoff_address}</Text></Text>
+                {!!offeredOrder.item_note && (
+                  <View style={styles.noteBox}>
+                    <Text style={styles.noteText}>Catatan: {offeredOrder.item_note}</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity style={styles.rejectBtn} onPress={() => onRejectOrder(offeredOrder.id)}>
+                  <Text style={styles.rejectBtnText}>Tolak</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.acceptBtn} onPress={() => onAcceptOrder(offeredOrder.id)}>
+                  <Ionicons name="checkmark-circle" size={18} color={COLORS.dark} />
+                  <Text style={styles.acceptBtnText}>Terima Order</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        ) : (
+          /* ONLINE - STANDBY WAITING FOR REAL ORDERS */
+          <View style={styles.offlineBox}>
+            <View style={[styles.offlineIcon, { backgroundColor: COLORS.lightBlue }]}>
+              <Ionicons name="radio-outline" size={38} color={COLORS.blue} />
+            </View>
+            <Text style={styles.offlineTitle}>Menunggu Pesanan Terdekat...</Text>
+            <Text style={styles.offlineDesc}>
+              GPS aktif. Sistem akan mengirimkan pesanan terdekat ke aplikasi Anda secara otomatis (batas respon 5 menit sebelum dialihkan ke mitra lain).
+            </Text>
+          </View>
+        )}
+
+        {/* Daily Incentive Progress */}
+        <View style={styles.incentiveCard}>
+          <View style={styles.incTop}>
+            <Text style={styles.incTitle}>Target Trip Harian</Text>
+            <Text style={styles.incCount}>{trips} / 12 Trip</Text>
+          </View>
+          <View style={styles.barTrack}>
+            <View style={[styles.barFill, { width: `${incentivePct}%` }]} />
+          </View>
         </View>
-        <View style={styles.barTrack}>
-          <View style={[styles.barFill, { width: `${incentivePct}%` }]} />
+      </ScrollView>
+
+      {/* CAMERA BARCODE SCANNER MODAL */}
+      <Modal visible={scannerVisible} transparent animationType="slide" statusBarTranslucent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.scannerCard, { paddingBottom: Math.max(insets.bottom, 24) + 12 }]}>
+            <View style={styles.orderTopRow}>
+              <Text style={styles.offlineTitle}>Verifikasi Barcode Penumpang</Text>
+              <TouchableOpacity onPress={() => setScannerVisible(false)}>
+                <Ionicons name="close" size={22} color={COLORS.muted} />
+              </TouchableOpacity>
+            </View>
+
+            {camPermission?.granted ? (
+              <View style={styles.cameraBox}>
+                <CameraView
+                  style={{ flex: 1 }}
+                  facing="back"
+                  onBarcodeScanned={({ data }) => {
+                    if (data) handleBarcodeSubmit(data);
+                  }}
+                />
+              </View>
+            ) : (
+              <TouchableOpacity style={styles.goOnlineBtn} onPress={requestCamPermission}>
+                <Text style={styles.goOnlineBtnText}>Izinkan Kamera untuk Scan</Text>
+              </TouchableOpacity>
+            )}
+
+            <Text style={[styles.custMeta, { marginTop: 10 }]}>Atau masukkan kode barcode yang tampil di HP penumpang:</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+              <TextInput
+                style={styles.barcodeInput}
+                value={manualBarcode}
+                onChangeText={setManualBarcode}
+                autoCapitalize="characters"
+                placeholder="Contoh: QJK-123456"
+              />
+              <TouchableOpacity style={styles.verifyBtn} onPress={() => handleBarcodeSubmit(manualBarcode)}>
+                <Text style={styles.verifyBtnText}>Verifikasi</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
-        <Text style={styles.incNote}>
-          {trips >= 12
-            ? 'Selamat! Target bonus Rp 35.000 tercapai!'
-            : `Selesaikan ${12 - trips} trip lagi untuk klaim bonus Rp 35.000!`}
-        </Text>
-      </View>
-    </ScrollView>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: 16, paddingBottom: 100, gap: 14 },
-  offlineBox: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 16 },
-  offlineIcon: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
+  content: { padding: 16, gap: 14 },
+  logoutWarnBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: COLORS.yellow, padding: 12, borderRadius: 14,
   },
+  logoutWarnText: { fontSize: 11, fontWeight: '800', color: COLORS.dark, flex: 1 },
+  offlineBox: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 16 },
+  offlineIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
   offlineTitle: { fontSize: 16, fontWeight: '800', color: COLORS.dark },
   offlineDesc: { fontSize: 12, color: COLORS.muted, textAlign: 'center', marginTop: 6, lineHeight: 18 },
-  goOnlineBtn: {
-    marginTop: 18,
-    backgroundColor: COLORS.blue,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
+  goOnlineBtn: { marginTop: 16, backgroundColor: COLORS.blue, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14 },
   goOnlineBtnText: { color: '#FFF', fontWeight: '800', fontSize: 13 },
   incomingHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   pulseDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.blue },
   incomingLabel: { fontSize: 12, fontWeight: '800', color: COLORS.blue },
-  cycleBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  cycleText: { fontSize: 11, fontWeight: '800', color: COLORS.blue },
-  orderCard: {
-    backgroundColor: '#FFF',
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 2,
-    borderColor: COLORS.blue,
-  },
+  timerBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.yellow, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  timerText: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
+  orderCard: { backgroundColor: '#FFF', borderRadius: 20, padding: 16, borderWidth: 2, borderColor: COLORS.blue },
   orderTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  serviceBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
-  serviceBadgeText: { fontSize: 11, fontWeight: '800' },
+  serviceBadge: { backgroundColor: COLORS.lightBlue, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  serviceBadgeText: { fontSize: 11, fontWeight: '800', color: COLORS.blue },
   distText: { fontSize: 11, fontWeight: '800', color: COLORS.muted },
-  fareHighlight: {
-    backgroundColor: COLORS.lightBlue,
-    borderRadius: 14,
-    padding: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
+  fareHighlight: { backgroundColor: COLORS.lightBlue, borderRadius: 14, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   fareCaption: { fontSize: 9, fontWeight: '800', color: COLORS.muted },
   fareValue: { fontSize: 20, fontWeight: '800', color: COLORS.dark },
-  bonusBadge: { backgroundColor: COLORS.yellow, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  bonusBadgeText: { fontSize: 10, fontWeight: '800', color: COLORS.dark },
-  routeItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 4 },
-  routeCap: { fontSize: 9, fontWeight: '800', color: COLORS.mutedLight },
-  routeVal: { fontSize: 12, fontWeight: '700', color: COLORS.dark, marginTop: 1 },
-  noteBox: {
-    backgroundColor: COLORS.amberBg,
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: 12,
-    padding: 10,
-  },
+  custSmall: { fontSize: 11, fontWeight: '800', color: COLORS.darkBlue },
+  routeCap: { fontSize: 11, fontWeight: '800', color: COLORS.muted },
+  routeVal: { fontSize: 12, fontWeight: '700', color: COLORS.dark },
+  noteBox: { backgroundColor: COLORS.amberBg, borderWidth: 1, borderColor: '#FCD34D', borderRadius: 12, padding: 10 },
   noteText: { fontSize: 11, color: '#78350F' },
-  rejectBtn: {
-    flex: 1,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
+  rejectBtn: { flex: 1, backgroundColor: '#F1F5F9', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   rejectBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.muted },
-  acceptBtn: {
-    flex: 2,
-    backgroundColor: COLORS.yellow,
-    borderRadius: 12,
-    paddingVertical: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
+  acceptBtn: { flex: 2, backgroundColor: COLORS.yellow, borderRadius: 12, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   acceptBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.dark },
-  activeBanner: {
-    backgroundColor: COLORS.blue,
-    borderRadius: 18,
-    padding: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
+  activeBanner: { backgroundColor: COLORS.blue, borderRadius: 18, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   activeOverline: { fontSize: 9, fontWeight: '800', color: '#BFDBFE' },
   activeStepTitle: { fontSize: 14, fontWeight: '800', color: '#FFF', marginTop: 2 },
-  navIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  custCard: {
-    backgroundColor: '#FFF',
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  custTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  custName: { fontSize: 13, fontWeight: '800', color: COLORS.dark },
-  iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: COLORS.lightBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  navIconBox: { width: 40, height: 40, borderRadius: 12, backgroundColor: COLORS.yellow, alignItems: 'center', justifyContent: 'center' },
+  custCard: { backgroundColor: '#FFF', borderRadius: 18, padding: 14, borderWidth: 1, borderColor: COLORS.border, gap: 4 },
+  custName: { fontSize: 14, fontWeight: '800', color: COLORS.dark, marginBottom: 4 },
   custMeta: { fontSize: 12, color: COLORS.muted },
-  advanceBtn: {
-    backgroundColor: COLORS.darkBlue,
-    borderRadius: 16,
-    paddingVertical: 15,
-    alignItems: 'center',
-  },
+  bioTag: { marginTop: 6, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.lightBlue, padding: 8, borderRadius: 10 },
+  bioTagText: { fontSize: 11, fontWeight: '800', color: COLORS.blue },
+  advanceBtn: { backgroundColor: COLORS.darkBlue, borderRadius: 16, paddingVertical: 15, alignItems: 'center' },
   advanceBtnText: { color: '#FFF', fontSize: 13, fontWeight: '800' },
-  incentiveCard: {
-    backgroundColor: '#FFF',
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-  },
+  scanBtn: { backgroundColor: COLORS.yellow, borderRadius: 16, paddingVertical: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  scanBtnText: { color: COLORS.dark, fontSize: 13, fontWeight: '800' },
+  incentiveCard: { backgroundColor: '#FFF', borderRadius: 18, padding: 14, borderWidth: 1, borderColor: '#F1F5F9' },
   incTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   incTitle: { fontSize: 12, fontWeight: '800', color: COLORS.dark },
   incCount: { fontSize: 11, fontWeight: '800', color: COLORS.blue },
   barTrack: { height: 10, backgroundColor: '#F1F5F9', borderRadius: 6, overflow: 'hidden' },
   barFill: { height: '100%', backgroundColor: COLORS.blue, borderRadius: 6 },
-  incNote: { fontSize: 10, color: COLORS.mutedLight, marginTop: 6 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(8,27,58,0.7)', justifyContent: 'flex-end' },
+  scannerCard: { backgroundColor: '#FFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20 },
+  cameraBox: { height: 220, borderRadius: 18, overflow: 'hidden', backgroundColor: '#000' },
+  barcodeInput: { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 44, fontSize: 13, fontWeight: '800' },
+  verifyBtn: { backgroundColor: COLORS.blue, borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' },
+  verifyBtnText: { color: '#FFF', fontWeight: '800', fontSize: 12 },
 });

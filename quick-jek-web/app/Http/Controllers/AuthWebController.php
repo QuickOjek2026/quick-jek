@@ -19,17 +19,12 @@ class AuthWebController extends Controller
         $request->validate([
             'identifier' => 'required|string',
             'password' => 'required|string',
-            'loginRole' => 'required|in:admin,superadmin',
         ]);
 
-        $user = User::where('email', $request->identifier)
-            ->orWhere('phone', $request->identifier)
+        $identifier = trim($request->identifier);
+        $user = User::where('email', $identifier)
+            ->orWhere('phone', $identifier)
             ->first();
-
-        // Allow demo quick login by role if user leaves default email
-        if (! $user) {
-            $user = User::where('role', $request->loginRole)->first();
-        }
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             return back()->with('error', 'Email/Nomor HP atau password tidak cocok.')->withInput();
@@ -49,44 +44,6 @@ class AuthWebController extends Controller
         return $user->role === 'superadmin'
             ? redirect()->route('superadmin.dashboard')->with('success', 'Berhasil masuk sebagai Super Admin!')
             : redirect()->route('admin.dashboard')->with('success', 'Berhasil masuk sebagai Admin Operasional!');
-    }
-
-    public function register(Request $request)
-    {
-        $request->validate([
-            'name' => 'required|string|max:120',
-            'email' => 'required|email|unique:users,email',
-            'phone' => 'required|string|max:30',
-            'password' => 'required|string|min:6|confirmed',
-            'region' => 'nullable|string|max:100',
-        ]);
-
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'phone' => $request->phone,
-            'password' => Hash::make($request->password),
-            'role' => 'admin',
-            'region' => $request->input('region', 'Jabodetabek'),
-            'is_active' => true,
-        ]);
-
-        Auth::login($user);
-
-        return redirect()->route('admin.dashboard')->with('success', "Pendaftaran Admin {$user->name} berhasil!");
-    }
-
-    public function quickSwitch(string $role)
-    {
-        if (! in_array($role, ['admin', 'superadmin'])) {
-            return redirect()->route('login');
-        }
-        $user = User::where('role', $role)->where('is_active', true)->firstOrFail();
-        Auth::login($user);
-
-        return $role === 'superadmin'
-            ? redirect()->route('superadmin.dashboard')->with('success', 'Beralih ke tampilan Super Admin Pusat.')
-            : redirect()->route('admin.dashboard')->with('success', 'Beralih ke tampilan Admin Operasional.');
     }
 
     public function logout(Request $request)

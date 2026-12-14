@@ -19,9 +19,11 @@ class User extends Authenticatable
         'wallet_balance',
         'points',
         'biometric_enabled',
+        'pickup_barcode_enabled',
         'region',
         'is_active',
         'api_token',
+        'driver_session_expires_at',
         'vehicle_type',
         'vehicle_name',
         'plate_number',
@@ -47,8 +49,10 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'driver_session_expires_at' => 'datetime',
             'password' => 'hashed',
             'biometric_enabled' => 'boolean',
+            'pickup_barcode_enabled' => 'boolean',
             'is_active' => 'boolean',
             'is_online' => 'boolean',
             'wallet_balance' => 'integer',

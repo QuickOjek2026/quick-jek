@@ -3,19 +3,19 @@
 @section('title', 'Admin Operasional — Quick Jek')
 
 @section('content')
-<section class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6 animate-fade-in">
+<section class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6">
     <div class="flex flex-col lg:flex-row gap-6">
 
         <!-- Admin Sidebar -->
         <aside class="w-full lg:w-64 shrink-0">
             <div class="bg-white rounded-3xl p-4 shadow-soft border border-slate-200/70">
                 <div class="flex items-center gap-3 pb-4 mb-4 border-b border-slate-100">
-                    <div class="w-10 h-10 rounded-2xl bg-[#0057D9] text-[#FFC700] flex items-center justify-center shadow-xs">
+                    <div class="w-10 h-10 rounded-2xl bg-[#0057D9] text-[#FFC700] flex items-center justify-center">
                         <i data-lucide="shield-check" class="w-5 h-5"></i>
                     </div>
                     <div>
                         <p class="text-[10px] font-extrabold uppercase tracking-wider text-[#0057D9]">Admin Operasional</p>
-                        <h2 class="text-sm font-extrabold text-[#0F172A]">Wilayah {{ auth()->user()->region ?? 'Jabodetabek' }}</h2>
+                        <h2 class="text-sm font-extrabold text-[#0F172A]">Wilayah {{ auth()->user()->region ?? 'Nasional' }}</h2>
                     </div>
                 </div>
 
@@ -38,7 +38,7 @@
 
         <!-- Admin Main Content -->
         <div class="flex-1 space-y-6">
-            <!-- KPI Cards -->
+            <!-- Real Database KPI Cards -->
             <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                 <div class="bg-white p-4 rounded-3xl shadow-soft border border-slate-100">
                     <div class="flex items-center justify-between mb-2">
@@ -46,7 +46,7 @@
                         <div class="w-8 h-8 rounded-xl bg-[#EBF3FF] text-[#0057D9] flex items-center justify-center"><i data-lucide="activity" class="w-4 h-4"></i></div>
                     </div>
                     <p class="text-2xl font-extrabold text-[#0F172A]">{{ $activeOrdersCount }}</p>
-                    <span class="text-[11px] font-bold text-[#0057D9]">+12% dari jam lalu</span>
+                    <span class="text-[11px] font-bold text-[#0057D9]">Real-time</span>
                 </div>
 
                 <div class="bg-white p-4 rounded-3xl shadow-soft border border-slate-100">
@@ -54,8 +54,8 @@
                         <span class="text-xs font-bold text-slate-500">Driver Online</span>
                         <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4"></i></div>
                     </div>
-                    <p class="text-2xl font-extrabold text-[#0F172A]">1.240</p>
-                    <span class="text-[11px] font-semibold text-slate-500">890 Motor • 350 Mobil</span>
+                    <p class="text-2xl font-extrabold text-[#0F172A]">{{ $onlineDrivers->count() }}</p>
+                    <span class="text-[11px] font-semibold text-slate-500">Siap menerima order</span>
                 </div>
 
                 <div class="bg-white p-4 rounded-3xl shadow-soft border border-slate-100">
@@ -63,8 +63,8 @@
                         <span class="text-xs font-bold text-slate-500">Pesanan Selesai</span>
                         <div class="w-8 h-8 rounded-xl bg-[#EBF3FF] text-[#0057D9] flex items-center justify-center"><i data-lucide="check-circle" class="w-4 h-4"></i></div>
                     </div>
-                    <p class="text-2xl font-extrabold text-[#0F172A]">{{ number_format($completedOrdersCount, 0, ',', '.') }}</p>
-                    <span class="text-[11px] font-bold text-[#0057D9]">98.4% Tingkat Sukses</span>
+                    <p class="text-2xl font-extrabold text-[#0F172A]">{{ $completedOrdersCount }}</p>
+                    <span class="text-[11px] font-bold text-[#0057D9]">Total transaksi selesai</span>
                 </div>
 
                 <div class="bg-white p-4 rounded-3xl shadow-soft border border-slate-100">
@@ -73,29 +73,28 @@
                         <div class="w-8 h-8 rounded-xl bg-[#FFC700]/25 text-[#0F172A] flex items-center justify-center"><i data-lucide="alert-circle" class="w-4 h-4"></i></div>
                     </div>
                     <p class="text-2xl font-extrabold text-[#0F172A]">{{ $openTicketsCount }}</p>
-                    <span class="text-[11px] font-bold text-amber-600">Perlu tindak lanjut</span>
+                    <span class="text-[11px] font-bold text-amber-600">Menunggu penanganan</span>
                 </div>
             </div>
 
-            <!-- ADMIN SECTION 1: LIVE GOOGLE MAP, MONITORING ORDERS & DRIVER VERIFICATION -->
+            <!-- ADMIN SECTION 1: LIVE LEAFLET MAP, MONITORING ORDERS & DRIVER VERIFICATION -->
             <div id="adm-sec-overview" class="adm-section space-y-6">
 
-                <!-- Live Google Maps Fleet & Order Radar -->
                 <div class="bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                         <div>
                             <h3 class="text-base font-extrabold text-[#0F172A] flex items-center gap-2">
                                 <i data-lucide="map-pin" class="w-4 h-4 text-[#0057D9]"></i>
-                                Peta Pantauan Live Order & Driver (Google Maps)
+                                Peta Pantauan Live Order & Driver
                             </h3>
-                            <p class="text-xs text-slate-500">Lokasi real-time titik penjemputan, pengantaran, dan mitra driver aktif</p>
+                            <p class="text-xs text-slate-500">Lokasi real-time penjemputan, tujuan, dan posisi GPS mitra driver online</p>
                         </div>
                         <span class="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-3 py-1 rounded-full w-fit">
                             <span class="w-2 h-2 rounded-full bg-[#0057D9] animate-pulse"></span>
-                            Google Maps API Aktif
+                            Live Map Aktif
                         </span>
                     </div>
-                    <div id="admin-live-map" class="w-full h-72 rounded-2xl border border-blue-100 bg-[#EBF3FF] overflow-hidden"></div>
+                    <div id="admin-live-map" class="w-full h-72 rounded-2xl border border-blue-100 overflow-hidden"></div>
                 </div>
 
                 <!-- Monitoring Order Live Table -->
@@ -103,13 +102,13 @@
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                         <div>
                             <h3 class="text-base font-extrabold text-[#0F172A]">Monitoring Order Live</h3>
-                            <p class="text-xs text-slate-500">Pantau perjalanan Ojek Motor, Mobil, serta Kirim Paket & Makanan secara real-time</p>
+                            <p class="text-xs text-slate-500">Pantau perjalanan Ojek Motor, Mobil, serta Kirim Paket & Makanan</p>
                         </div>
                         <div class="flex flex-wrap gap-1.5">
                             <button onclick="filterAdminOrders('all')" id="adm-filter-all" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#081B3A] text-[#FFC700]">Semua</button>
-                            <button onclick="filterAdminOrders('motor')" id="adm-filter-motor" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Ojek Motor</button>
-                            <button onclick="filterAdminOrders('mobil')" id="adm-filter-mobil" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Ojek Mobil</button>
-                            <button onclick="filterAdminOrders('paket_makanan')" id="adm-filter-paket_makanan" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Paket & Makanan</button>
+                            <button onclick="filterAdminOrders('motor')" id="adm-filter-motor" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">Ojek Motor</button>
+                            <button onclick="filterAdminOrders('mobil')" id="adm-filter-mobil" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">Ojek Mobil</button>
+                            <button onclick="filterAdminOrders('paket_makanan')" id="adm-filter-paket_makanan" class="adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">Paket & Makanan</button>
                         </div>
                     </div>
 
@@ -125,8 +124,8 @@
                                     <th class="py-3 px-3">Status</th>
                                 </tr>
                             </thead>
-                            <tbody id="admin-live-orders-tbody" class="divide-y divide-slate-100 text-xs">
-                                @foreach($orders as $ord)
+                            <tbody class="divide-y divide-slate-100 text-xs">
+                                @forelse($orders as $ord)
                                     @php
                                         $badgeStyle = $ord->service_type === 'motor' ? 'bg-[#EBF3FF] text-[#0057D9]' :
                                                       ($ord->service_type === 'mobil' ? 'bg-blue-100 text-[#081B3A]' : 'bg-amber-100 text-amber-800');
@@ -138,13 +137,15 @@
                                         <td class="py-3 px-3"><span class="px-2.5 py-1 rounded-lg font-extrabold text-[11px] {{ $badgeStyle }}">{{ $ord->service_label }}</span></td>
                                         <td class="py-3 px-3">
                                             <p class="font-bold text-[#0F172A]">{{ $ord->customer_name }}</p>
-                                            <p class="text-[11px] text-slate-400">Mitra: {{ $ord->driver_name ?? 'Mencari...' }}</p>
+                                            <p class="text-[11px] text-slate-400">Mitra: {{ $ord->driver_name ?? 'Menunggu konfirmasi driver' }}</p>
                                         </td>
                                         <td class="py-3 px-3 text-slate-600 font-medium">{{ $ord->pickup_address }} → {{ $ord->dropoff_address }}</td>
                                         <td class="py-3 px-3 font-extrabold text-[#0F172A]">Rp {{ number_format($ord->fare, 0, ',', '.') }}</td>
                                         <td class="py-3 px-3"><span class="px-2.5 py-1 rounded-full font-extrabold text-[10px] {{ $statusStyle }}">{{ $ord->status_label }}</span></td>
                                     </tr>
-                                @endforeach
+                                @empty
+                                    <tr><td colspan="6" class="py-8 text-center text-slate-400 font-medium">Belum ada pesanan masuk.</td></tr>
+                                @endforelse
                             </tbody>
                         </table>
                     </div>
@@ -155,7 +156,7 @@
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h3 class="text-base font-extrabold text-[#0F172A]">Verifikasi Pendaftaran Mitra Driver Baru</h3>
-                            <p class="text-xs text-slate-500">Periksa kelengkapan KTP, SIM, dan STNK calon mitra pengemudi</p>
+                            <p class="text-xs text-slate-500">Setujui atau tolak pendaftaran mitra driver dari aplikasi mobile</p>
                         </div>
                         <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-[#FFC700] text-[#0F172A]">{{ $pendingDrivers->count() }} Menunggu</span>
                     </div>
@@ -166,11 +167,11 @@
                                 <div>
                                     <div class="flex items-center justify-between mb-1.5">
                                         <span class="text-[10px] font-extrabold text-slate-400">DRV-{{ $drv->id }}</span>
-                                        <span class="text-[10px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-2 py-0.5 rounded-full">Dokumen Lengkap</span>
+                                        <span class="text-[10px] font-extrabold bg-[#EBF3FF] text-[#0057D9] px-2 py-0.5 rounded-full">Menunggu Verifikasi</span>
                                     </div>
                                     <h4 class="text-sm font-extrabold text-[#0F172A]">{{ $drv->name }}</h4>
                                     <p class="text-xs font-semibold text-slate-600 mt-0.5">{{ $drv->vehicle_type }} • {{ $drv->plate_number }}</p>
-                                    <p class="text-[11px] text-slate-400 mt-1">{{ $drv->documents_summary }}</p>
+                                    <p class="text-[11px] text-slate-400 mt-1">{{ $drv->phone }} • {{ $drv->email }}</p>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 mt-4">
                                     <form method="POST" action="{{ route('admin.drivers.verify', $drv->id) }}">
@@ -186,7 +187,7 @@
                                 </div>
                             </div>
                         @empty
-                            <div class="col-span-3 text-center py-6 text-xs text-slate-400 font-medium">Semua dokumen calon mitra driver telah diverifikasi.</div>
+                            <div class="col-span-3 text-center py-6 text-xs text-slate-400 font-medium">Belum ada pendaftaran mitra driver yang menunggu verifikasi.</div>
                         @endforelse
                     </div>
                 </div>
@@ -195,7 +196,7 @@
             <!-- ADMIN SECTION 2: TARIFF MANAGEMENT -->
             <div id="adm-sec-tariffs" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
                 <h3 class="text-base font-extrabold text-[#0F172A] mb-1">Manajemen Tarif Dasar Wilayah</h3>
-                <p class="text-xs text-slate-500 mb-4">Sesuaikan tarif per kilometer untuk 3 layanan inti di wilayah {{ auth()->user()->region ?? 'Jabodetabek' }}</p>
+                <p class="text-xs text-slate-500 mb-4">Sesuaikan tarif per kilometer untuk 3 layanan inti</p>
                 <form method="POST" action="{{ route('admin.tariffs.update') }}">
                     @csrf
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
@@ -208,11 +209,11 @@
                                 <span class="text-xs font-extrabold {{ $labelColor }}">{{ $svc->name }}</span>
                                 <div>
                                     <label class="block text-[11px] font-bold text-slate-500 mb-1">Tarif / km (Rp)</label>
-                                    <input type="number" name="rate_{{ $svc->service_key }}" value="{{ $svc->rate_per_km }}" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-extrabold focus:outline-none focus:border-[#0057D9]">
+                                    <input type="number" name="rate_{{ $svc->service_key }}" value="{{ $svc->rate_per_km }}" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-extrabold">
                                 </div>
                                 <div>
                                     <label class="block text-[11px] font-bold text-slate-500 mb-1">Tarif Minimum (Rp)</label>
-                                    <input type="number" name="min_{{ $svc->service_key }}" value="{{ $svc->min_fare }}" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold focus:outline-none focus:border-[#0057D9]">
+                                    <input type="number" name="min_{{ $svc->service_key }}" value="{{ $svc->min_fare }}" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
                                 </div>
                             </div>
                         @endforeach
@@ -227,7 +228,7 @@
             <div id="adm-sec-tickets" class="adm-section hidden bg-white rounded-3xl p-5 shadow-soft border border-slate-100">
                 <h3 class="text-base font-extrabold text-[#0F172A] mb-3">Tiket Bantuan & Komplain Pelanggan</h3>
                 <div class="space-y-2.5 text-xs">
-                    @foreach($tickets as $tkt)
+                    @forelse($tickets as $tkt)
                         <div class="p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <span class="font-extrabold {{ $tkt->status === 'resolved' ? 'text-[#0057D9]' : 'text-red-600' }}">#{{ $tkt->ticket_code }} • {{ $tkt->service_label }}</span>
@@ -237,13 +238,15 @@
                             @if($tkt->status === 'open')
                                 <form method="POST" action="{{ route('admin.tickets.resolve', $tkt->id) }}">
                                     @csrf
-                                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#0057D9] hover:bg-[#081B3A] text-white font-extrabold transition">Selesaikan</button>
+                                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#0057D9] text-white font-extrabold">Selesaikan</button>
                                 </form>
                             @else
                                 <span class="px-3 py-1.5 rounded-xl bg-[#EBF3FF] text-[#0057D9] font-extrabold">Selesai</span>
                             @endif
                         </div>
-                    @endforeach
+                    @empty
+                        <p class="py-6 text-center text-slate-400">Belum ada tiket komplain.</p>
+                    @endforelse
                 </div>
             </div>
         </div>
@@ -256,7 +259,6 @@
     function switchAdminSection(sec) {
         document.querySelectorAll('.adm-section').forEach(el => el.classList.add('hidden'));
         document.getElementById(`adm-sec-${sec}`).classList.remove('hidden');
-
         document.querySelectorAll('.adm-nav').forEach(btn => {
             btn.className = 'adm-nav flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap transition';
         });
@@ -265,79 +267,46 @@
 
     function filterAdminOrders(filterType) {
         document.querySelectorAll('.adm-filter').forEach(btn => {
-            btn.className = 'adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200';
+            btn.className = 'adm-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600';
         });
         document.getElementById(`adm-filter-${filterType}`).className = 'adm-filter px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#081B3A] text-[#FFC700]';
-
         document.querySelectorAll('.order-row').forEach(row => {
-            if (filterType === 'all' || row.dataset.service === filterType) {
-                row.classList.remove('hidden');
-            } else {
-                row.classList.add('hidden');
-            }
+            row.classList.toggle('hidden', !(filterType === 'all' || row.dataset.service === filterType));
         });
     }
 
-    const liveOrderMarkers = @json($orders->take(6)->values());
+    document.addEventListener('DOMContentLoaded', () => {
+        const map = L.map('admin-live-map').setView([-7.1568, 112.6555], 11);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            maxZoom: 19
+        }).addTo(map);
 
-    function initAdminMap() {
-        const mapEl = document.getElementById('admin-live-map');
-        if (!mapEl || !window.google) return;
+        const orders = @json($orders->take(20)->values());
+        const drivers = @json($onlineDrivers->values());
+        const bounds = [];
 
-        const map = new google.maps.Map(mapEl, {
-            center: { lat: -6.2200, lng: 106.8200 },
-            zoom: 12,
-            mapTypeControl: false,
-            streetViewControl: false,
-            styles: [
-                { featureType: "poi.business", stylers: [{ visibility: "off" }] }
-            ]
+        orders.forEach(ord => {
+            const p = [Number(ord.pickup_lat), Number(ord.pickup_lng)];
+            const d = [Number(ord.dropoff_lat), Number(ord.dropoff_lng)];
+            bounds.push(p, d);
+            L.circleMarker(p, { radius: 8, fillColor: '#0057D9', color: '#081B3A', weight: 2, fillOpacity: 1 })
+                .bindPopup(`<b>#${ord.order_code}</b> (${ord.service_type})<br/>Pelanggan: ${ord.customer_name}<br/>${ord.pickup_address} → ${ord.dropoff_address}`)
+                .addTo(map);
+            L.polyline([p, d], { color: '#0057D9', weight: 3, dashArray: '6, 6' }).addTo(map);
         });
 
-        const infoWindow = new google.maps.InfoWindow();
-
-        liveOrderMarkers.forEach((ord) => {
-            const pickupPos = { lat: Number(ord.pickup_lat), lng: Number(ord.pickup_lng) };
-            const dropoffPos = { lat: Number(ord.dropoff_lat), lng: Number(ord.dropoff_lng) };
-
-            const marker = new google.maps.Marker({
-                position: pickupPos,
-                map: map,
-                title: `#${ord.order_code} - ${ord.customer_name}`,
-                icon: {
-                    path: google.maps.SymbolPath.CIRCLE,
-                    scale: 9,
-                    fillColor: ord.service_type === 'paket_makanan' ? '#FFC700' : '#0057D9',
-                    fillOpacity: 1,
-                    strokeColor: '#081B3A',
-                    strokeWeight: 2,
-                }
-            });
-
-            marker.addListener('click', () => {
-                infoWindow.setContent(`
-                    <div style="font-family: Plus Jakarta Sans, sans-serif; font-size: 12px; padding: 4px;">
-                        <strong style="color:#0057D9">#${ord.order_code}</strong> (${ord.service_type.toUpperCase()})<br/>
-                        <b>Customer:</b> ${ord.customer_name}<br/>
-                        <b>Driver:</b> ${ord.driver_name || 'Mencari...'}<br/>
-                        <b>Rute:</b> ${ord.pickup_address} → ${ord.dropoff_address}
-                    </div>
-                `);
-                infoWindow.open(map, marker);
-            });
-
-            if (ord.status === 'in_progress' || ord.status === 'accepted') {
-                new google.maps.Polyline({
-                    path: [pickupPos, dropoffPos],
-                    geodesic: true,
-                    strokeColor: '#0057D9',
-                    strokeOpacity: 0.85,
-                    strokeWeight: 4,
-                    map: map,
-                });
+        drivers.forEach(drv => {
+            if (drv.current_lat && drv.current_lng) {
+                const pos = [Number(drv.current_lat), Number(drv.current_lng)];
+                bounds.push(pos);
+                L.circleMarker(pos, { radius: 7, fillColor: '#FFC700', color: '#081B3A', weight: 2, fillOpacity: 1 })
+                    .bindPopup(`<b>Driver Online: ${drv.name}</b><br/>${drv.vehicle_type || ''} • ${drv.plate_number || ''}`)
+                    .addTo(map);
             }
         });
-    }
+
+        if (bounds.length > 0) map.fitBounds(bounds, { padding: [30, 30] });
+    });
 </script>
-<script async defer src="https://maps.googleapis.com/maps/api/js?key={{ $googleMapsApiKey }}&callback=initAdminMap"></script>
 @endpush

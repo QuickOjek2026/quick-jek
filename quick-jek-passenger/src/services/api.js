@@ -8,20 +8,15 @@ async function request(path, options = {}, token = null) {
     ...(options.headers || {}),
   };
 
-  try {
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.message || 'Terjadi kesalahan server');
-    }
-    return data;
-  } catch (err) {
-    // Allow graceful offline fallback in local dev when Laravel server isn't running
-    return { _offline: true, error: err.message };
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `Server error (${res.status})`);
   }
+  return data;
 }
 
 export const PassengerApi = {
@@ -35,16 +30,26 @@ export const PassengerApi = {
       method: 'POST',
       body: JSON.stringify({ ...payload, role: 'customer' }),
     }),
+  logout: (token) =>
+    request('/auth/logout', { method: 'POST' }, token),
+  me: (token) =>
+    request('/auth/me', { method: 'GET' }, token),
+  tariffsAndPromos: () =>
+    request('/services/tariffs', { method: 'GET' }),
   topUpWallet: (amount, token) =>
     request('/wallet/topup', { method: 'POST', body: JSON.stringify({ amount }) }, token),
+  listOrders: (token) =>
+    request('/orders', { method: 'GET' }, token),
   createOrder: (payload, token) =>
     request('/orders', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateOrderStatus: (orderId, status, token) =>
-    request(`/orders/${orderId}/status`, { method: 'POST', body: JSON.stringify({ status }) }, token),
+  getOrder: (orderId, token) =>
+    request(`/orders/${orderId}`, { method: 'GET' }, token),
   cancelOrder: (orderId, token) =>
     request(`/orders/${orderId}/cancel`, { method: 'POST' }, token),
   toggleBiometric: (enabled, token) =>
     request('/auth/biometric', { method: 'POST', body: JSON.stringify({ enabled }) }, token),
+  togglePickupBarcode: (enabled, token) =>
+    request('/auth/pickup-barcode', { method: 'POST', body: JSON.stringify({ enabled }) }, token),
   changePassword: (old_password, new_password, token) =>
     request('/auth/change-password', { method: 'POST', body: JSON.stringify({ old_password, new_password }) }, token),
 };

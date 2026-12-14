@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
+import { Camera } from 'expo-camera';
 import { COLORS } from './src/config';
 import { DriverApi } from './src/services/api';
 import DriverAuthScreen from './src/screens/DriverAuthScreen';
@@ -13,62 +15,207 @@ import DriverHistoryScreen from './src/screens/DriverHistoryScreen';
 import DriverProfileScreen from './src/screens/DriverProfileScreen';
 import ErrorBoundary from './src/components/ErrorBoundary';
 
-export default function App() {
-  const [session, setSession] = useState({
-    token: 'demo-driver-token',
-    user: {
-      name: 'Budi Santoso',
-      email: 'budi.santoso@quickjek.id',
-      vehicle_type: 'Ojek Motor & Paket',
-      plate_number: 'B 4829 TYZ',
-      rating: 4.95,
-    },
-  });
+function MainDriverApp() {
+  const insets = useSafeAreaInsets();
+  // Production: start unauthenticated (no demo account)
+  const [session, setSession] = useState(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState(null);
+  const [pendingAutoLogout, setPendingAutoLogout] = useState(false);
+
   const [activeTab, setActiveTab] = useState('home');
-  const [isOnline, setIsOnline] = useState(true);
-  const [todayIncome, setTodayIncome] = useState(142500);
-  const [trips, setTrips] = useState(9);
-  const [wallet, setWallet] = useState(485000);
-  const [bank, setBank] = useState({
-    bank: 'BCA',
-    number: '8840192834',
-    holder: 'Budi Santoso',
-  });
-  const [history, setHistory] = useState([
-    { id: 'ORD-891', service: 'Ojek Motor', route: 'Sudirman → Stasiun Gambir', fare: 14000, time: '09:10 WIB' },
-    { id: 'ORD-889', service: 'Paket & Makanan', route: 'Geprek Bensu → Menara BCA', fare: 18500, time: '08:35 WIB' },
-  ]);
+  const [isOnline, setIsOnline] = useState(false);
+  const [todayIncome, setTodayIncome] = useState(0);
+  const [trips, setTrips] = useState(0);
+  const [wallet, setWallet] = useState(0);
+  const [bank, setBank] = useState({ bank: 'BCA', number: '-', holder: '-' });
+  const [history, setHistory] = useState([]);
+  const [offeredOrder, setOfferedOrder] = useState(null);
+  const [activeOrder, setActiveOrder] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3200);
+  };
+
+  // Request Location & Camera runtime permissions on app launch
+  useEffect(() => {
+    (async () => {
+      try {
+        await Location.requestForegroundPermissionsAsync();
+        await Camera.requestCameraPermissionsAsync();
+      } catch (_) {}
+    })();
+  }, []);
+
+  const performLogout = async (reason = 'Anda telah keluar dari akun Driver.') => {
+    if (session?.token) {
+      try { await DriverApi.logout(session.token); } catch (_) {}
+    }
+    setSession(null);
+    setSessionExpiresAt(null);
+    setPendingAutoLogout(false);
+    setIsOnline(false);
+    setOfferedOrder(null);
+    setActiveOrder(null);
+    showToast(reason, 'warning');
+  };
+
+  // 3-Hour Driver Session Auto-Logout Watcher (Deferred if Driver has an Active Order!)
+  useEffect(() => {
+    if (!session || !sessionExpiresAt) return;
+    const id = setInterval(() => {
+      if (Date.now() >= sessionExpiresAt) {
+        if (!activeOrder) {
+          performLogout('Sesi login 3 jam telah berakhir. Silakan login kembali.');
+        } else {
+          setPendingAutoLogout(true);
+        }
+      }
+    }, 15000);
+    return () => clearInterval(id);
+  }, [session, sessionExpiresAt, activeOrder]);
+
+  // Send real GPS location to backend every 15 seconds while logged in & online
+  useEffect(() => {
+    if (!session?.token || !isOnline) return;
+    const sendLoc = async () => {
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          await DriverApi.updateLocation(loc.coords.latitude, loc.coords.longitude, session.token);
+        }
+      } catch (_) {}
+    };
+    sendLoc();
+    const id = setInterval(sendLoc, 15000);
+    return () => clearInterval(id);
+  }, [session?.token, isOnline]);
+
+  // Poll sequential incoming orders & active order status every 5 seconds
+  useEffect(() => {
+    if (!session?.token) return;
+    const poll = async () => {
+      try {
+        const res = await DriverApi.incomingOrders(session.token);
+        setActiveOrder(res.active_order || null);
+        setOfferedOrder(res.offered_order || null);
+      } catch (err) {
+        if (err.sessionExpired && !activeOrder) {
+          performLogout('Sesi login 3 jam telah berakhir. Silakan login kembali.');
+        }
+      }
+    };
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => clearInterval(id);
+  }, [session?.token, isOnline]);
+
+  const loadHistory = async (tkn) => {
+    try {
+      const res = await DriverApi.listOrders(tkn);
+      if (res.orders) {
+        setHistory(
+          res.orders
+            .filter((o) => o.status === 'completed')
+            .map((o) => ({
+              id: o.order_code,
+              service: o.service_type === 'motor' ? 'Ojek Motor' : o.service_type === 'mobil' ? 'Ojek Mobil' : 'Paket & Makanan',
+              route: `${o.pickup_address} → ${o.dropoff_address}`,
+              fare: o.fare || 0,
+              time: (o.created_at || '').slice(0, 16).replace('T', ' '),
+            }))
+        );
+      }
+    } catch (_) {}
+  };
+
+  const handleAuthenticated = (authData) => {
+    setSession({ token: authData.token, user: authData.user });
+    setSessionExpiresAt(authData.sessionExpiresAt);
+    setPendingAutoLogout(false);
+    setIsOnline(Boolean(authData.user.is_online));
+    setTodayIncome(authData.user.today_income || 0);
+    setTrips(authData.user.today_trips || 0);
+    setWallet(authData.user.wallet_balance || 0);
+    setBank({
+      bank: authData.user.bank_name || 'BCA',
+      number: authData.user.bank_account_number || '-',
+      holder: authData.user.bank_account_holder || authData.user.name,
+    });
+    setActiveTab('home');
+    loadHistory(authData.token);
   };
 
   const toggleOnline = async () => {
+    if (!session) return;
     const next = !isOnline;
-    setIsOnline(next);
-    if (session) await DriverApi.toggleOnline(next, session.token);
-    showToast(
-      next ? 'Anda sekarang ONLINE. Siap menerima order!' : 'Status diubah ke OFFLINE.',
-      next ? 'success' : 'info'
-    );
+    try {
+      await DriverApi.toggleOnline(next, session.token);
+      setIsOnline(next);
+      showToast(next ? 'Anda sekarang ONLINE. Siap menerima order terdekat!' : 'Status diubah ke OFFLINE.', next ? 'success' : 'info');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengubah status online.', 'warning');
+    }
   };
 
-  const handleTripCompleted = (ord) => {
-    setTodayIncome((prev) => prev + ord.fare);
-    setWallet((prev) => prev + ord.fare);
-    setTrips((prev) => prev + 1);
-    setHistory((prev) => [
-      {
-        id: ord.id,
-        service: ord.service,
-        route: `${ord.pickup.split('(')[0].trim()} → ${ord.dropoff}`,
-        fare: ord.fare,
-        time: 'Baru saja',
-      },
-      ...prev,
-    ]);
+  const handleAcceptOrder = async (orderId) => {
+    try {
+      const res = await DriverApi.acceptOrder(orderId, session.token);
+      setActiveOrder(res.order);
+      setOfferedOrder(null);
+      showToast('Order diterima! Segera menuju titik jemput.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menerima order.', 'warning');
+    }
+  };
+
+  const handleRejectOrder = async (orderId) => {
+    try {
+      await DriverApi.rejectOrder(orderId, session.token);
+      setOfferedOrder(null);
+      showToast('Order dilewati dan dialihkan ke driver lain.', 'info');
+    } catch (_) {}
+  };
+
+  const handleVerifyBarcode = async (orderId, code) => {
+    try {
+      const res = await DriverApi.verifyBarcode(orderId, code, session.token);
+      setActiveOrder(res.order);
+      showToast('Barcode penumpang terverifikasi! Perjalanan dimulai.', 'success');
+      return true;
+    } catch (err) {
+      showToast(err.message || 'Kode barcode tidak cocok!', 'warning');
+      return false;
+    }
+  };
+
+  const handleAdvanceStatus = async (orderId, nextStatus) => {
+    try {
+      const res = await DriverApi.updateOrderStatus(orderId, nextStatus, session.token);
+      if (nextStatus === 'completed') {
+        const completedFare = activeOrder?.fare || 0;
+        setTodayIncome((prev) => prev + completedFare);
+        setWallet((prev) => prev + completedFare);
+        setTrips((prev) => prev + 1);
+        setActiveOrder(null);
+        loadHistory(session.token);
+        showToast(`Pengantaran selesai! +Rp ${completedFare.toLocaleString('id-ID')}`, 'success');
+
+        // Execute deferred 3-hour logout immediately after active order completes!
+        if (pendingAutoLogout || res.must_logout || (sessionExpiresAt && Date.now() >= sessionExpiresAt)) {
+          setTimeout(() => {
+            performLogout('Pesanan selesai. Sesi login 3 jam telah berakhir, silakan login kembali.');
+          }, 1200);
+        }
+      } else {
+        setActiveOrder(res.order);
+        showToast('Status perjalanan diperbarui.', 'info');
+      }
+    } catch (err) {
+      showToast(err.message || 'Gagal memperbarui status.', 'warning');
+    }
   };
 
   const handlePayout = async () => {
@@ -76,234 +223,176 @@ export default function App() {
       showToast('Saldo dompet mitra Rp 0.', 'info');
       return;
     }
-    const amt = wallet;
-    if (session) await DriverApi.payout(session.token);
-    setWallet(0);
-    showToast(
-      `Penarikan Rp ${amt.toLocaleString('id-ID')} ke ${bank.bank} (${bank.number}) diproses!`,
-      'success'
-    );
+    try {
+      const res = await DriverApi.payout(session.token);
+      setWallet(0);
+      showToast(`Penarikan Rp ${(res.withdrawn_amount || 0).toLocaleString('id-ID')} diproses!`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menarik saldo.', 'warning');
+    }
   };
 
   return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <StatusBar style="light" backgroundColor={COLORS.darkBlue} />
+
+      {!session ? (
+        <DriverAuthScreen onAuthenticated={handleAuthenticated} showToast={showToast} />
+      ) : (
+        <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+          <LinearGradient colors={[COLORS.darkBlue, COLORS.blue]} style={styles.header}>
+            <View style={styles.headerTop}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Image source={require('./assets/logo.jpg')} style={styles.logoImg} />
+                <View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.driverName}>{session.user.name}</Text>
+                    <View style={styles.ratingBadge}>
+                      <Text style={styles.ratingText}>★ {session.user.rating || '5.0'}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.vehicleText}>
+                    {session.user.vehicle_type || 'Mitra'} • {session.user.plate_number || '-'}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.statusToggle, !isOnline && styles.statusToggleOff]}
+                onPress={toggleOnline}
+              >
+                <View style={[styles.statusDot, !isOnline && { backgroundColor: '#94A3B8' }]} />
+                <Text style={[styles.statusLabel, !isOnline && { color: '#CBD5E1' }]}>
+                  {isOnline ? 'ONLINE' : 'OFFLINE'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.incomeBanner}>
+              <View>
+                <Text style={styles.incomeLabel}>PENDAPATAN BERSIH HARI INI</Text>
+                <Text style={styles.incomeVal}>Rp {todayIncome.toLocaleString('id-ID')}</Text>
+              </View>
+              <View style={styles.tripBadge}>
+                <Text style={styles.tripBadgeText}>{trips} Trip Selesai</Text>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {activeTab === 'home' && (
+            <DriverHomeScreen
+              isOnline={isOnline}
+              driverStatus={session.user.driver_status}
+              offeredOrder={offeredOrder}
+              activeOrder={activeOrder}
+              pendingAutoLogout={pendingAutoLogout}
+              trips={trips}
+              onToggleOnline={toggleOnline}
+              onAcceptOrder={handleAcceptOrder}
+              onRejectOrder={handleRejectOrder}
+              onVerifyBarcode={handleVerifyBarcode}
+              onAdvanceStatus={handleAdvanceStatus}
+            />
+          )}
+          {activeTab === 'earnings' && (
+            <DriverEarningsScreen wallet={wallet} bank={bank} history={history} onPayout={handlePayout} />
+          )}
+          {activeTab === 'history' && <DriverHistoryScreen history={history} />}
+          {activeTab === 'profile' && (
+            <DriverProfileScreen
+              user={session.user}
+              token={session.token}
+              wallet={wallet}
+              bank={bank}
+              onUpdateBank={setBank}
+              onLogout={() => performLogout('Anda telah keluar dari akun Driver.')}
+              onCloseAccount={() => performLogout('Akun Mitra Driver telah ditutup permanen.')}
+              showToast={showToast}
+            />
+          )}
+
+          <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+            {[
+              { key: 'home', label: 'Orderan', icon: 'compass' },
+              { key: 'earnings', label: 'Pendapatan', icon: 'wallet' },
+              { key: 'history', label: 'Riwayat', icon: 'time' },
+              { key: 'profile', label: 'Akun', icon: 'person-circle' },
+            ].map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <TouchableOpacity key={tab.key} style={styles.navItem} onPress={() => setActiveTab(tab.key)}>
+                  <Ionicons
+                    name={active ? tab.icon : `${tab.icon}-outline`}
+                    size={22}
+                    color={active ? COLORS.blue : COLORS.mutedLight}
+                  />
+                  <Text style={[styles.navLabel, active && styles.navLabelActive]}>{tab.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {toast && (
+        <View
+          style={[
+            styles.toast,
+            {
+              bottom: 78 + insets.bottom,
+              borderLeftColor: toast.type === 'warning' ? COLORS.red : toast.type === 'info' ? COLORS.brightBlue : COLORS.yellow,
+            },
+          ]}
+        >
+          <Text style={styles.toastText}>{toast.message}</Text>
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
     <ErrorBoundary>
       <SafeAreaProvider>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <StatusBar style="light" backgroundColor={COLORS.darkBlue} />
-
-        {!session ? (
-          <DriverAuthScreen
-            onAuthenticated={(authData) => {
-              setSession(authData);
-              setActiveTab('home');
-            }}
-            showToast={showToast}
-          />
-        ) : (
-          <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-            {/* Top Driver Header with Online/Offline Toggle */}
-            <LinearGradient colors={[COLORS.darkBlue, COLORS.blue]} style={styles.header}>
-              <View style={styles.headerTop}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Image source={require('./assets/logo.jpg')} style={styles.logoImg} />
-                  <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.driverName}>{session.user.name}</Text>
-                      <View style={styles.ratingBadge}>
-                        <Text style={styles.ratingText}>★ {session.user.rating || '4.95'}</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.vehicleText}>
-                      Mitra • {session.user.plate_number || 'B 4829 TYZ'}
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={[styles.statusToggle, !isOnline && styles.statusToggleOff]}
-                  onPress={toggleOnline}
-                >
-                  <View style={[styles.statusDot, !isOnline && { backgroundColor: '#94A3B8' }]} />
-                  <Text style={[styles.statusLabel, !isOnline && { color: '#CBD5E1' }]}>
-                    {isOnline ? 'ONLINE' : 'OFFLINE'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Today's Earnings Banner */}
-              <View style={styles.incomeBanner}>
-                <View>
-                  <Text style={styles.incomeLabel}>PENDAPATAN BERSIH HARI INI</Text>
-                  <Text style={styles.incomeVal}>Rp {todayIncome.toLocaleString('id-ID')}</Text>
-                </View>
-                <View style={styles.tripBadge}>
-                  <Text style={styles.tripBadgeText}>{trips} Trip Selesai</Text>
-                </View>
-              </View>
-            </LinearGradient>
-
-            {/* Tab Views */}
-            {activeTab === 'home' && (
-              <DriverHomeScreen
-                isOnline={isOnline}
-                trips={trips}
-                onToggleOnline={toggleOnline}
-                onTripCompleted={handleTripCompleted}
-                showToast={showToast}
-              />
-            )}
-            {activeTab === 'earnings' && (
-              <DriverEarningsScreen
-                wallet={wallet}
-                bank={bank}
-                history={history}
-                onPayout={handlePayout}
-              />
-            )}
-            {activeTab === 'history' && <DriverHistoryScreen history={history} />}
-            {activeTab === 'profile' && (
-              <DriverProfileScreen
-                user={session.user}
-                token={session.token}
-                wallet={wallet}
-                bank={bank}
-                onUpdateBank={setBank}
-                onLogout={() => {
-                  setSession(null);
-                  showToast('Anda telah keluar dari akun Driver.', 'info');
-                }}
-                onCloseAccount={() => {
-                  setSession(null);
-                  showToast('Akun Mitra Driver telah ditutup. Sisa saldo dicairkan ke rekening Anda.', 'warning');
-                }}
-                showToast={showToast}
-              />
-            )}
-
-            {/* Bottom Navigation */}
-            <View style={styles.bottomNav}>
-              {[
-                { key: 'home', label: 'Orderan', icon: 'compass' },
-                { key: 'earnings', label: 'Pendapatan', icon: 'wallet' },
-                { key: 'history', label: 'Riwayat', icon: 'time' },
-                { key: 'profile', label: 'Akun', icon: 'person-circle' },
-              ].map((tab) => {
-                const active = activeTab === tab.key;
-                return (
-                  <TouchableOpacity
-                    key={tab.key}
-                    style={styles.navItem}
-                    onPress={() => setActiveTab(tab.key)}
-                  >
-                    <Ionicons
-                      name={active ? tab.icon : `${tab.icon}-outline`}
-                      size={22}
-                      color={active ? COLORS.blue : COLORS.mutedLight}
-                    />
-                    <Text style={[styles.navLabel, active && styles.navLabelActive]}>
-                      {tab.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {toast && (
-          <View
-            style={[
-              styles.toast,
-              {
-                borderLeftColor:
-                  toast.type === 'warning'
-                    ? COLORS.red
-                    : toast.type === 'info'
-                    ? COLORS.brightBlue
-                    : COLORS.yellow,
-              },
-            ]}
-          >
-            <Text style={styles.toastText}>{toast.message}</Text>
-          </View>
-        )}
-      </SafeAreaView>
-    </SafeAreaProvider>
+        <MainDriverApp />
+      </SafeAreaProvider>
     </ErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.darkBlue },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 18,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
+  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 18, borderBottomLeftRadius: 26, borderBottomRightRadius: 26 },
+  headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   logoImg: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FFF' },
   driverName: { fontSize: 14, fontWeight: '800', color: '#FFF' },
   ratingBadge: { backgroundColor: 'rgba(255,199,0,0.2)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
   ratingText: { fontSize: 10, fontWeight: '800', color: COLORS.yellow },
   vehicleText: { fontSize: 11, color: '#BFDBFE', marginTop: 2 },
-  statusToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.yellow,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-  },
+  statusToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.yellow, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20 },
   statusToggleOff: { backgroundColor: '#334155' },
   statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.blue },
   statusLabel: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
   incomeBanner: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 16,
-    padding: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 16, padding: 12,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
   },
   incomeLabel: { fontSize: 9, fontWeight: '700', color: '#DBEAFE' },
   incomeVal: { fontSize: 18, fontWeight: '800', color: '#FFF', marginTop: 2 },
   tripBadge: { backgroundColor: COLORS.yellow, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
   tripBadgeText: { fontSize: 11, fontWeight: '800', color: COLORS.dark },
   bottomNav: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#FFF',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    flexDirection: 'row',
-    paddingVertical: 8,
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: COLORS.border,
+    flexDirection: 'row', paddingTop: 8,
   },
   navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   navLabel: { fontSize: 10, fontWeight: '700', color: COLORS.mutedLight },
   navLabelActive: { color: COLORS.blue, fontWeight: '800' },
   toast: {
-    position: 'absolute',
-    bottom: 76,
-    left: 16,
-    right: 16,
-    backgroundColor: COLORS.darkBlue,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
-    borderLeftWidth: 4,
-    elevation: 8,
+    position: 'absolute', left: 16, right: 16, backgroundColor: COLORS.darkBlue,
+    paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, borderLeftWidth: 4, elevation: 8,
   },
   toastText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
 });

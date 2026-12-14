@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\Promo;
 use App\Models\ServiceSetting;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -21,34 +22,171 @@ class QuickJekApiController extends Controller
         return null;
     }
 
+    private function haversineKm(?float $lat1, ?float $lng1, ?float $lat2, ?float $lng2): float
+    {
+        if ($lat1 === null || $lng1 === null || $lat2 === null || $lng2 === null) {
+            return 9999.0;
+        }
+        $earthRadius = 6371.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+        return 2 * $earthRadius * asin(min(1, sqrt($a)));
+    }
+
+    private function hasActiveTrip(User $driver): bool
+    {
+        return Order::where('driver_id', $driver->id)
+            ->whereIn('status', ['accepted', 'arrived_pickup', 'in_progress'])
+            ->exists();
+    }
+
+    private function checkDriverSession(User $driver): ?\Illuminate\Http\JsonResponse
+    {
+        if ($driver->role !== 'driver') {
+            return null;
+        }
+        if ($driver->driver_session_expires_at && now()->greaterThanOrEqualTo($driver->driver_session_expires_at)) {
+            if (! $this->hasActiveTrip($driver)) {
+                $driver->api_token = null;
+                $driver->is_online = false;
+                $driver->save();
+                return response()->json([
+                    'message' => 'Sesi login 3 jam telah berakhir. Silakan login kembali.',
+                    'session_expired' => true,
+                ], 401);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Dispatch Algorithm:
+     * 1. Prioritize online, approved, active, idle drivers.
+     * 2. For Ojek Motor / Ojek Mobil: nearest driver to passenger pickup location.
+     * 3. For Paket & Makanan: nearest driver to package/food pickup location.
+     * 4. Sequential offer with 5-minute timeout rotation to next driver.
+     */
+    private function assignNextDriver(Order $order): void
+    {
+        if ($order->status !== 'searching') {
+            return;
+        }
+
+        $rejected = is_array($order->rejected_driver_ids) ? $order->rejected_driver_ids : [];
+        $busyDriverIds = Order::whereIn('status', ['accepted', 'arrived_pickup', 'in_progress'])
+            ->whereNotNull('driver_id')
+            ->pluck('driver_id')
+            ->all();
+
+        $candidatesQuery = User::where('role', 'driver')
+            ->where('is_active', true)
+            ->where('driver_status', 'approved')
+            ->where('is_online', true)
+            ->whereNotIn('id', array_merge($rejected, $busyDriverIds));
+
+        if ($order->service_type === 'mobil') {
+            $candidatesQuery->where('vehicle_type', 'like', '%Mobil%');
+        } elseif ($order->service_type === 'motor') {
+            $candidatesQuery->where(function ($q) {
+                $q->where('vehicle_type', 'like', '%Motor%')
+                  ->orWhereNull('vehicle_type');
+            });
+        }
+
+        $candidates = $candidatesQuery->get();
+
+        // If all online drivers already skipped/timed out, reset cycle so order stays dispatchable
+        if ($candidates->isEmpty() && ! empty($rejected)) {
+            $order->rejected_driver_ids = [];
+            $candidates = User::where('role', 'driver')
+                ->where('is_active', true)
+                ->where('driver_status', 'approved')
+                ->where('is_online', true)
+                ->whereNotIn('id', $busyDriverIds)
+                ->get();
+        }
+
+        if ($candidates->isEmpty()) {
+            $order->offered_driver_id = null;
+            $order->offer_expires_at = null;
+            $order->save();
+            return;
+        }
+
+        $ranked = $candidates->sortBy(function (User $drv) use ($order) {
+            return $this->haversineKm(
+                $drv->current_lat,
+                $drv->current_lng,
+                $order->pickup_lat,
+                $order->pickup_lng
+            );
+        })->values();
+
+        $bestDriver = $ranked->first();
+        $order->offered_driver_id = $bestDriver->id;
+        $order->offer_expires_at = now()->addMinutes(5);
+        $order->save();
+    }
+
+    private function rotateExpiredOffers(): void
+    {
+        $expired = Order::where('status', 'searching')
+            ->where(function ($q) {
+                $q->whereNull('offered_driver_id')
+                  ->orWhere('offer_expires_at', '<=', now());
+            })
+            ->get();
+
+        foreach ($expired as $order) {
+            if ($order->offered_driver_id && $order->offer_expires_at && now()->greaterThanOrEqualTo($order->offer_expires_at)) {
+                $rejected = is_array($order->rejected_driver_ids) ? $order->rejected_driver_ids : [];
+                if (! in_array($order->offered_driver_id, $rejected)) {
+                    $rejected[] = $order->offered_driver_id;
+                }
+                $order->rejected_driver_ids = $rejected;
+            }
+            $this->assignNextDriver($order);
+        }
+    }
+
     public function login(Request $request)
     {
         $request->validate([
             'identifier' => 'required|string',
             'password' => 'required|string',
-            'role' => 'nullable|string',
+            'role' => 'required|in:customer,driver',
         ]);
 
         $identifier = trim($request->identifier);
-        $user = User::where('email', $identifier)
-            ->orWhere('phone', $identifier)
+        $user = User::where(function ($q) use ($identifier) {
+                $q->where('email', $identifier)->orWhere('phone', $identifier);
+            })
+            ->where('role', $request->role)
             ->first();
-
-        if (! $user && $request->role) {
-            $user = User::where('role', $request->role)->first();
-        }
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             return response()->json(['message' => 'Email/HP atau password tidak sesuai.'], 401);
         }
 
+        if (! $user->is_active) {
+            return response()->json(['message' => 'Akun Anda sedang nonaktif.'], 403);
+        }
+
+        if ($user->role === 'driver' && $user->driver_status === 'rejected') {
+            return response()->json(['message' => 'Pendaftaran mitra Anda ditolak oleh Admin.'], 403);
+        }
+
         $user->api_token = Str::random(60);
+        if ($user->role === 'driver') {
+            $user->driver_session_expires_at = now()->addHours(3);
+        }
         $user->save();
 
         return response()->json([
             'token' => $user->api_token,
             'user' => $user,
-            'google_maps_api_key' => env('GOOGLE_MAPS_API_KEY'),
+            'session_expires_at' => $user->driver_session_expires_at?->toIso8601String(),
         ]);
     }
 
@@ -68,13 +206,15 @@ class QuickJekApiController extends Controller
             'phone' => $request->phone,
             'password' => Hash::make($request->password),
             'role' => $request->role,
-            'wallet_balance' => $request->role === 'customer' ? 185000 : 0,
-            'points' => $request->role === 'customer' ? 100 : 0,
+            'wallet_balance' => 0,
+            'points' => 0,
             'biometric_enabled' => (bool) $request->input('biometric_enabled', true),
+            'pickup_barcode_enabled' => true,
             'is_active' => true,
             'api_token' => Str::random(60),
+            'driver_session_expires_at' => $request->role === 'driver' ? now()->addHours(3) : null,
             'vehicle_type' => $request->input('vehicle_type', $request->role === 'driver' ? 'Ojek Motor & Paket' : null),
-            'vehicle_name' => $request->input('vehicle_name', $request->role === 'driver' ? 'Honda Vario 160' : null),
+            'vehicle_name' => $request->input('vehicle_name'),
             'plate_number' => $request->plate_number ? strtoupper($request->plate_number) : null,
             'driver_status' => $request->role === 'driver' ? 'pending' : 'approved',
             'is_online' => false,
@@ -86,7 +226,7 @@ class QuickJekApiController extends Controller
         return response()->json([
             'token' => $user->api_token,
             'user' => $user,
-            'google_maps_api_key' => env('GOOGLE_MAPS_API_KEY'),
+            'session_expires_at' => $user->driver_session_expires_at?->toIso8601String(),
         ], 201);
     }
 
@@ -94,6 +234,10 @@ class QuickJekApiController extends Controller
     {
         if ($user = $this->resolveUser($request)) {
             $user->api_token = null;
+            if ($user->role === 'driver') {
+                $user->is_online = false;
+                $user->driver_session_expires_at = null;
+            }
             $user->save();
         }
         return response()->json(['message' => 'Berhasil keluar.']);
@@ -105,9 +249,12 @@ class QuickJekApiController extends Controller
         if (! $user) {
             return response()->json(['message' => 'Unauthorized'], 401);
         }
+        if ($expired = $this->checkDriverSession($user)) {
+            return $expired;
+        }
         return response()->json([
             'user' => $user,
-            'google_maps_api_key' => env('GOOGLE_MAPS_API_KEY'),
+            'session_expires_at' => $user->driver_session_expires_at?->toIso8601String(),
         ]);
     }
 
@@ -142,17 +289,39 @@ class QuickJekApiController extends Controller
         return response()->json(['biometric_enabled' => $user->biometric_enabled, 'user' => $user]);
     }
 
+    public function togglePickupBarcode(Request $request)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $user->pickup_barcode_enabled = (bool) $request->input('enabled', ! $user->pickup_barcode_enabled);
+        $user->save();
+
+        return response()->json(['pickup_barcode_enabled' => $user->pickup_barcode_enabled, 'user' => $user]);
+    }
+
     public function tariffs()
     {
         return response()->json([
             'services' => ServiceSetting::all(),
-            'google_maps_api_key' => env('GOOGLE_MAPS_API_KEY'),
+            'promos' => Promo::where('is_active', true)->latest()->get(),
+        ]);
+    }
+
+    public function activePromos()
+    {
+        return response()->json([
+            'promos' => Promo::where('is_active', true)->latest()->get(),
         ]);
     }
 
     public function topUpWallet(Request $request)
     {
-        $user = $this->resolveUser($request) ?? User::where('role', 'customer')->first();
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
         $amount = (int) $request->input('amount', 50000);
         $user->wallet_balance += max(1000, $amount);
         $user->save();
@@ -163,126 +332,368 @@ class QuickJekApiController extends Controller
     public function listOrders(Request $request)
     {
         $user = $this->resolveUser($request);
-        $query = Order::latest();
-        if ($user) {
-            if ($user->role === 'customer') {
-                $query->where('customer_id', $user->id);
-            } elseif ($user->role === 'driver') {
-                $query->where('driver_id', $user->id);
-            }
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
         }
+        $this->rotateExpiredOffers();
+
+        $query = Order::latest();
+        if ($user->role === 'customer') {
+            $query->where('customer_id', $user->id);
+        } elseif ($user->role === 'driver') {
+            $query->where('driver_id', $user->id);
+        }
+
         return response()->json(['orders' => $query->limit(30)->get()]);
+    }
+
+    public function showOrder(Request $request, int $id)
+    {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $this->rotateExpiredOffers();
+        $order = Order::findOrFail($id);
+        $driver = $order->driver_id ? User::find($order->driver_id) : null;
+
+        return response()->json([
+            'order' => $order,
+            'driver' => $driver ? [
+                'id' => $driver->id,
+                'name' => $driver->name,
+                'phone' => $driver->phone,
+                'rating' => $driver->rating,
+                'vehicle_type' => $driver->vehicle_type,
+                'vehicle_name' => $driver->vehicle_name,
+                'plate_number' => $driver->plate_number,
+                'current_lat' => $driver->current_lat,
+                'current_lng' => $driver->current_lng,
+            ] : null,
+        ]);
     }
 
     public function createOrder(Request $request)
     {
-        $user = $this->resolveUser($request) ?? User::where('role', 'customer')->first();
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
         $request->validate([
             'service_type' => 'required|in:motor,mobil,paket_makanan',
             'pickup_address' => 'required|string',
             'dropoff_address' => 'required|string',
-            'fare' => 'required|integer|min:1000',
+            'pickup_lat' => 'required|numeric',
+            'pickup_lng' => 'required|numeric',
+            'dropoff_lat' => 'required|numeric',
+            'dropoff_lng' => 'required|numeric',
+            'distance_km' => 'required|numeric|min:0.1',
         ]);
 
-        if ($user && $user->wallet_balance < $request->fare && $request->input('payment_method', 'QuickPay') === 'QuickPay') {
-            return response()->json(['message' => 'Saldo QuickPay tidak mencukupi.'], 422);
+        $setting = ServiceSetting::where('service_key', $request->service_type)->first();
+        $rate = $setting?->rate_per_km ?? ($request->service_type === 'mobil' ? 5000 : ($request->service_type === 'paket_makanan' ? 3000 : 2500));
+        $minFare = $setting?->min_fare ?? ($request->service_type === 'mobil' ? 20000 : ($request->service_type === 'paket_makanan' ? 12000 : 10000));
+        $rawFare = max($minFare, (int) (round(($request->distance_km * $rate) / 500) * 500));
+
+        $discount = 0;
+        $appliedCode = null;
+        if ($request->filled('promo_code')) {
+            $promo = Promo::where('code', strtoupper(trim($request->promo_code)))
+                ->where('is_active', true)
+                ->first();
+            if ($promo) {
+                $discount = min($promo->max_discount, (int) round($rawFare * ($promo->discount_percent / 100)));
+                $appliedCode = $promo->code;
+            }
+        }
+        $finalFare = max(5000, $rawFare - $discount);
+        $paymentMethod = $request->input('payment_method', 'QuickPay');
+
+        if ($paymentMethod === 'QuickPay' && $user->wallet_balance < $finalFare) {
+            return response()->json(['message' => 'Saldo QuickPay tidak mencukupi. Silakan Top Up terlebih dahulu.'], 422);
         }
 
-        if ($user && $request->input('payment_method', 'QuickPay') === 'QuickPay') {
-            $user->wallet_balance -= (int) $request->fare;
+        if ($paymentMethod === 'QuickPay') {
+            $user->wallet_balance -= $finalFare;
             $user->points += 25;
             $user->save();
         }
 
-        $driver = User::where('role', 'driver')->where('driver_status', 'approved')->first();
+        $barcodeRequired = (bool) $request->input('pickup_barcode_required', $user->pickup_barcode_enabled);
+        $barcodeValue = $barcodeRequired ? 'QJK-' . random_int(100000, 999999) : null;
 
         $order = Order::create([
-            'order_code' => 'ORD-' . rand(920, 9999),
+            'order_code' => 'ORD-' . strtoupper(Str::random(6)),
             'service_type' => $request->service_type,
             'sub_type' => $request->sub_type,
-            'customer_id' => $user?->id,
-            'customer_name' => $user?->name ?? 'Raka Pratama',
-            'driver_id' => $driver?->id,
-            'driver_name' => $driver?->name ?? 'Budi Santoso',
+            'customer_id' => $user->id,
+            'customer_name' => $user->name,
+            'driver_id' => null,
+            'driver_name' => null,
             'pickup_address' => $request->pickup_address,
             'dropoff_address' => $request->dropoff_address,
-            'pickup_lat' => $request->input('pickup_lat', -6.2088),
-            'pickup_lng' => $request->input('pickup_lng', 106.8229),
-            'dropoff_lat' => $request->input('dropoff_lat', -6.2241),
-            'dropoff_lng' => $request->input('dropoff_lng', 106.8358),
-            'distance_km' => $request->input('distance_km', 4.2),
-            'fare' => (int) $request->fare,
-            'payment_method' => $request->input('payment_method', 'QuickPay'),
+            'pickup_lat' => $request->pickup_lat,
+            'pickup_lng' => $request->pickup_lng,
+            'dropoff_lat' => $request->dropoff_lat,
+            'dropoff_lng' => $request->dropoff_lng,
+            'distance_km' => $request->distance_km,
+            'fare' => $finalFare,
+            'payment_method' => $paymentMethod,
+            'promo_code' => $appliedCode,
+            'discount_amount' => $discount,
             'item_note' => $request->item_note,
             'status' => 'searching',
+            'pickup_barcode_required' => $barcodeRequired,
+            'pickup_barcode' => $barcodeValue,
+            'pickup_barcode_verified' => false,
+            'rejected_driver_ids' => [],
         ]);
 
+        // Dispatch sequentially to nearest online driver with 5-minute window
+        $this->assignNextDriver($order);
+
         return response()->json([
-            'order' => $order,
-            'driver' => $driver,
-            'wallet_balance' => $user?->wallet_balance,
+            'order' => $order->fresh(),
+            'wallet_balance' => $user->wallet_balance,
         ], 201);
+    }
+
+    public function verifyPickupBarcode(Request $request, int $id)
+    {
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $order = Order::findOrFail($id);
+        $code = strtoupper(trim((string) $request->input('barcode', '')));
+
+        if (! $order->pickup_barcode_required) {
+            return response()->json(['verified' => true, 'order' => $order]);
+        }
+
+        if ($code !== strtoupper((string) $order->pickup_barcode)) {
+            return response()->json(['message' => 'Kode barcode penjemputan tidak cocok!'], 422);
+        }
+
+        $order->pickup_barcode_verified = true;
+        $order->status = 'in_progress';
+        $order->save();
+
+        return response()->json(['verified' => true, 'order' => $order]);
     }
 
     public function updateOrderStatus(Request $request, int $id)
     {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
         $order = Order::findOrFail($id);
         $status = $request->input('status', 'completed');
+
+        if ($status === 'in_progress' && $order->pickup_barcode_required && ! $order->pickup_barcode_verified) {
+            return response()->json([
+                'message' => 'Penumpang mengaktifkan keamanan Barcode. Scan atau masukkan kode barcode penumpang terlebih dahulu!',
+                'barcode_required' => true,
+            ], 422);
+        }
+
         $order->status = $status;
         $order->save();
 
+        $mustLogout = false;
         if ($status === 'completed' && $order->driver_id) {
             $driver = User::find($order->driver_id);
             if ($driver) {
                 $driver->today_income += $order->fare;
                 $driver->wallet_balance += $order->fare;
                 $driver->today_trips += 1;
+
+                // Enforce deferred 3-hour session logout once active order completes
+                if ($driver->driver_session_expires_at && now()->greaterThanOrEqualTo($driver->driver_session_expires_at)) {
+                    $driver->api_token = null;
+                    $driver->is_online = false;
+                    $mustLogout = true;
+                }
                 $driver->save();
             }
         }
 
-        return response()->json(['order' => $order]);
+        return response()->json([
+            'order' => $order,
+            'must_logout' => $mustLogout,
+        ]);
     }
 
-    public function cancelOrder(int $id)
+    public function cancelOrder(Request $request, int $id)
     {
+        $user = $this->resolveUser($request);
+        if (! $user) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
         $order = Order::findOrFail($id);
+
+        // Passenger can cancel anytime ONLY before driver accepts (status === 'searching')
+        if ($order->status !== 'searching') {
+            return response()->json([
+                'message' => 'Pesanan tidak dapat dibatalkan karena sudah diterima oleh driver.',
+            ], 422);
+        }
+
         $order->status = 'cancelled';
+        $order->offered_driver_id = null;
+        $order->offer_expires_at = null;
         $order->save();
 
-        return response()->json(['order' => $order]);
+        if ($order->payment_method === 'QuickPay' && $order->customer_id) {
+            $cust = User::find($order->customer_id);
+            if ($cust) {
+                $cust->wallet_balance += $order->fare;
+                $cust->save();
+            }
+        }
+
+        return response()->json([
+            'order' => $order,
+            'wallet_balance' => $user->fresh()->wallet_balance,
+        ]);
     }
 
-    public function driverIncomingOrders()
+    public function driverUpdateLocation(Request $request)
     {
-        $orders = Order::whereIn('status', ['searching', 'accepted'])->latest()->limit(10)->get();
-        return response()->json(['orders' => $orders]);
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        if ($expired = $this->checkDriverSession($driver)) {
+            return $expired;
+        }
+        $request->validate([
+            'lat' => 'required|numeric',
+            'lng' => 'required|numeric',
+        ]);
+        $driver->current_lat = $request->lat;
+        $driver->current_lng = $request->lng;
+        $driver->save();
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function driverIncomingOrders(Request $request)
+    {
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        if ($expired = $this->checkDriverSession($driver)) {
+            return $expired;
+        }
+
+        $this->rotateExpiredOffers();
+
+        // Active trip first
+        $activeOrder = Order::where('driver_id', $driver->id)
+            ->whereIn('status', ['accepted', 'arrived_pickup', 'in_progress'])
+            ->latest()
+            ->first();
+
+        // Sequential offer assigned to THIS driver
+        $offeredOrder = null;
+        if (! $activeOrder && $driver->is_online && $driver->driver_status === 'approved') {
+            $offeredOrder = Order::where('status', 'searching')
+                ->where('offered_driver_id', $driver->id)
+                ->latest()
+                ->first();
+        }
+
+        return response()->json([
+            'active_order' => $activeOrder,
+            'offered_order' => $offeredOrder,
+            'session_expires_at' => $driver->driver_session_expires_at?->toIso8601String(),
+        ]);
     }
 
     public function driverToggleOnline(Request $request)
     {
-        $user = $this->resolveUser($request) ?? User::where('role', 'driver')->first();
-        $user->is_online = (bool) $request->input('is_online', ! $user->is_online);
-        $user->save();
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        if ($expired = $this->checkDriverSession($driver)) {
+            return $expired;
+        }
+        if ($driver->driver_status !== 'approved') {
+            return response()->json(['message' => 'Akun mitra Anda masih menunggu verifikasi Admin.'], 403);
+        }
 
-        return response()->json(['is_online' => $user->is_online, 'user' => $user]);
+        $driver->is_online = (bool) $request->input('is_online', ! $driver->is_online);
+        $driver->save();
+
+        if ($driver->is_online) {
+            $this->rotateExpiredOffers();
+        }
+
+        return response()->json(['is_online' => $driver->is_online, 'user' => $driver]);
     }
 
     public function driverAcceptOrder(Request $request, int $id)
     {
-        $driver = $this->resolveUser($request) ?? User::where('role', 'driver')->first();
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        if ($expired = $this->checkDriverSession($driver)) {
+            return $expired;
+        }
+
         $order = Order::findOrFail($id);
-        $order->driver_id = $driver?->id;
-        $order->driver_name = $driver?->name ?? 'Budi Santoso';
+        if ($order->status !== 'searching') {
+            return response()->json(['message' => 'Pesanan sudah tidak tersedia atau dibatalkan penumpang.'], 422);
+        }
+
+        $order->driver_id = $driver->id;
+        $order->driver_name = $driver->name;
+        $order->offered_driver_id = null;
+        $order->offer_expires_at = null;
         $order->status = 'accepted';
         $order->save();
 
         return response()->json(['order' => $order]);
     }
 
+    public function driverRejectOrder(Request $request, int $id)
+    {
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        $order = Order::findOrFail($id);
+        if ($order->status === 'searching') {
+            $rejected = is_array($order->rejected_driver_ids) ? $order->rejected_driver_ids : [];
+            if (! in_array($driver->id, $rejected)) {
+                $rejected[] = $driver->id;
+            }
+            $order->rejected_driver_ids = $rejected;
+            $order->offered_driver_id = null;
+            $order->offer_expires_at = null;
+            $order->save();
+
+            // Immediately rotate to next nearest online driver
+            $this->assignNextDriver($order);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
     public function driverPayout(Request $request)
     {
-        $driver = $this->resolveUser($request) ?? User::where('role', 'driver')->first();
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
         $amount = $driver->wallet_balance;
         $driver->wallet_balance = 0;
         $driver->save();
@@ -297,7 +708,10 @@ class QuickJekApiController extends Controller
 
     public function driverUpdateBank(Request $request)
     {
-        $driver = $this->resolveUser($request) ?? User::where('role', 'driver')->first();
+        $driver = $this->resolveUser($request);
+        if (! $driver || $driver->role !== 'driver') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
         $request->validate([
             'bank_name' => 'required|string',
             'bank_account_number' => 'required|string|min:6|max:20',
@@ -311,7 +725,7 @@ class QuickJekApiController extends Controller
     public function driverCloseAccount(Request $request)
     {
         $driver = $this->resolveUser($request);
-        if (! $driver) {
+        if (! $driver || $driver->role !== 'driver') {
             return response()->json(['message' => 'Unauthorized'], 401);
         }
         $driver->driver_status = 'closed';

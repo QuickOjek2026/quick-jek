@@ -14,14 +14,10 @@ Route::get('/', function () {
     return redirect()->route('login');
 });
 
-// Authentication (Login & Register)
+// Production Authentication (Admin & Super Admin only — no demo role switcher)
 Route::get('/login', [AuthWebController::class, 'showAuth'])->name('login');
 Route::post('/login', [AuthWebController::class, 'login'])->name('login.submit');
-Route::post('/register', [AuthWebController::class, 'register'])->name('register.submit');
 Route::post('/logout', [AuthWebController::class, 'logout'])->name('logout');
-
-// Quick Role Switcher (for testing Admin & Super Admin portals seamlessly)
-Route::get('/switch-role/{role}', [AuthWebController::class, 'quickSwitch'])->name('switch.role');
 
 // Admin Operational Web Dashboard
 Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
@@ -37,4 +33,7 @@ Route::middleware('auth')->prefix('superadmin')->name('superadmin.')->group(func
     Route::post('/commissions', [SuperAdminDashboardController::class, 'updateCommissions'])->name('commissions.update');
     Route::post('/admins', [SuperAdminDashboardController::class, 'storeAdmin'])->name('admins.store');
     Route::post('/admins/{id}/toggle', [SuperAdminDashboardController::class, 'toggleAdmin'])->name('admins.toggle');
+    Route::post('/promos', [SuperAdminDashboardController::class, 'storePromo'])->name('promos.store');
+    Route::post('/promos/{id}/toggle', [SuperAdminDashboardController::class, 'togglePromo'])->name('promos.toggle');
+    Route::delete('/promos/{id}', [SuperAdminDashboardController::class, 'deletePromo'])->name('promos.delete');
 });
